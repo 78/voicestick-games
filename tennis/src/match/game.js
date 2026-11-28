@@ -1529,9 +1529,14 @@ function animate(now) {
     stepMatch(dt);
   }
 
-  // Update both full-body IK athletes (responsive full-arm + torso + racket tracking!)
+  // Update both full-body IK athletes (responsive full-arm + torso + vertical lift + racket tracking!)
   const inGripCheck = menuMode === 'grip';
-  player.update(dt, game.streamingLive ? poseTracker.orientation : null, inGripCheck ? 0.95 : 0.65);
+  player.update(
+    dt,
+    game.streamingLive ? poseTracker.orientation : null,
+    inGripCheck ? 0.95 : 0.65,
+    game.streamingLive ? poseTracker.liftOffset : 0
+  );
   opponent.update(dt, null);
 
   // Sync ball & shadow meshes

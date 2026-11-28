@@ -199,7 +199,7 @@ export class MatchPlayer {
     return new THREE.Vector3(this.x, 1.1, this.z);
   }
 
-  update(dt, liveIMUQuat = null, liveBlend = 0.38) {
+  update(dt, liveIMUQuat = null, liveBlend = 0.38, liveLiftOffset = 0) {
     // 1. Smooth athletic movement toward targetX / targetZ with acceleration & braking
     const dx = this.targetX - this.x;
     const dz = this.targetZ - this.z;
@@ -332,20 +332,24 @@ export class MatchPlayer {
       const face = new THREE.Vector3(0, 0, 1).applyQuaternion(liveIMUQuat).normalize();
       const reach = Math.max(0.35, Math.min(1.0, liveBlend));
 
-      // Reach right arm naturally toward where the racket points (right, left, forward, high, low)
-      const handX = lerp(composed.rHand[0], Math.max(-0.34, Math.min(0.62, 0.20 + tip.x * 0.44)), reach);
-      const handY = lerp(composed.rHand[1], Math.max(0.74, Math.min(1.56, 1.02 + (tip.y - 0.55) * 0.42)), reach);
-      const handZ = lerp(composed.rHand[2], Math.max(-0.56, Math.min(0.24, -0.34 + tip.z * 0.30 + Math.abs(tip.x) * 0.14)), reach);
+      // Reach right arm naturally toward where the racket points AND lift high overhead when raising arm!
+      // Combine racket pitch/upward angle (tip.y + slight overhead cock tip.z) with real vertical acceleration liftOffset.
+      const tiltRaise = Math.max(-0.30, (tip.y - 0.52) * 0.58) + Math.max(0, tip.z) * 0.36;
+      const rawHandY = 1.02 + tiltRaise + liveLiftOffset * 0.95;
+      const handX = lerp(composed.rHand[0], Math.max(-0.34, Math.min(0.64, 0.20 + tip.x * 0.48)), reach);
+      const handY = lerp(composed.rHand[1], Math.max(0.72, Math.min(1.88, rawHandY)), reach);
+      const handZ = lerp(composed.rHand[2], Math.max(-0.56, Math.min(0.24, -0.34 + tip.z * 0.28 + Math.abs(tip.x) * 0.14)), reach);
       composed.rHand = [handX, handY, handZ];
 
       // Rotate upper torso smoothly to match the reaching arm (realistic athletic shoulder turn!)
       composed.torsoYaw = lerp(composed.torsoYaw, Math.max(-0.75, Math.min(0.75, -tip.x * 0.65)), reach * 0.75);
 
-      // Drive elbow pole & left balance hand cleanly so IK arm never folds awkwardly
+      // Lift elbow pole smoothly above shoulder when hand rises high overhead so arm extends cleanly upward!
+      const highFactor = Math.max(0, Math.min(1, (handY - 1.25) / 0.55));
       composed.rElbowPole = [
         lerp(composed.rElbowPole[0], 0.68 + tip.x * 0.22, reach),
-        lerp(composed.rElbowPole[1], -0.55 + Math.max(0, tip.y - 0.6) * 0.55, reach),
-        lerp(composed.rElbowPole[2], 0.42 + Math.max(0, tip.z) * 0.25, reach),
+        lerp(composed.rElbowPole[1], -0.55 + highFactor * 1.15, reach),
+        lerp(composed.rElbowPole[2], 0.42 + Math.max(0, tip.z) * 0.25 - highFactor * 0.18, reach),
       ];
       composed.lHand = [
         lerp(composed.lHand[0], -0.22 - tip.x * 0.20, reach * 0.8),

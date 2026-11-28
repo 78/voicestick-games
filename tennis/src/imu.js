@@ -142,14 +142,17 @@ export class RacketPoseTracker {
       }
     }
 
-    // Short-term damped vertical lift estimate from linear vertical acceleration (gives responsive lift feel without drift)
+    // Responsive vertical lift tracker from world-frame linear vertical acceleration:
+    // Moving your hand UP gives a crisp upward impulse that holds briefly before gently relaxing,
+    // and moving your hand DOWN brings it right back down.
     if (this.refGravity) {
       const worldAcc = accel.clone().applyQuaternion(this.orientation);
       const linY = (worldAcc.y - this.refGravity.y) * 9.81;
-      const deadbandY = Math.abs(linY) < 0.45 ? 0 : linY;
-      this.liftVel = (this.liftVel + deadbandY * dt) * Math.exp(-dt * 4.5);
-      this.liftOffset = (this.liftOffset + this.liftVel * dt * 1.6) * Math.exp(-dt * 1.4);
-      this.liftOffset = Math.max(-0.28, Math.min(0.42, this.liftOffset));
+      const deadbandY = Math.abs(linY) < 0.35 ? 0 : linY;
+      this.liftVel = (this.liftVel + deadbandY * dt) * Math.exp(-dt * 3.8);
+      const relaxRate = this.liftOffset > 0.05 ? 0.55 : 1.1;
+      this.liftOffset = (this.liftOffset + this.liftVel * dt * 2.4) * Math.exp(-dt * relaxRate);
+      this.liftOffset = Math.max(-0.32, Math.min(0.75, this.liftOffset));
     }
     return this.orientation;
   }
