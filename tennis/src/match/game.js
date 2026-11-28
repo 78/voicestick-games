@@ -102,24 +102,28 @@ window.addEventListener('beforeunload', () => {
 // Difficulty presets: clear 3-tier ladder from fun rallies -> club match -> Grand Slam Boss!
 const DIFFICULTY = {
   casual: {
-    aiSpeed: 4.4, aiReach: 1.24, aiReact: 0.24, aiErrorRate: 0.08,
+    aiSpeed: 4.4, aiReach: 1.24, aiReact: 0.24, aiErrorRate: 0.04,
     aiFlightMin: 1.55, aiFlightMax: 1.82, aiServeScale: 0.80, aiSpread: 2.75,
     aiLobChance: 0.34, aiShortChance: 0.30, aiShortFlight: 1.52, aiPace: 0.54, label: '简单',
   },
   pro: {
-    aiSpeed: 6.5, aiReach: 1.56, aiReact: 0.11, aiErrorRate: 0.035,
-    aiFlightMin: 1.02, aiFlightMax: 1.22, aiServeScale: 0.72, aiSpread: 3.45,
+    aiSpeed: 6.5, aiReach: 1.56, aiReact: 0.11, aiErrorRate: 0.015,
+    aiFlightMin: 1.02, aiFlightMax: 1.22, aiServeScale: 0.72, aiSpread: 3.35,
     aiLobChance: 0.22, aiShortChance: 0.20, aiShortFlight: 1.24, aiPace: 0.78, label: '中等',
   },
   ace: {
-    aiSpeed: 8.9, aiReach: 1.94, aiReact: 0.02, aiErrorRate: 0.01,
-    aiFlightMin: 0.76, aiFlightMax: 0.94, aiServeScale: 0.76, aiSpread: 3.82,
+    aiSpeed: 8.9, aiReach: 1.94, aiReact: 0.02, aiErrorRate: 0.0,
+    aiFlightMin: 0.76, aiFlightMax: 0.94, aiServeScale: 0.76, aiSpread: 3.55,
     aiLobChance: 0.12, aiShortChance: 0.14, aiShortFlight: 1.06, aiPace: 0.96, label: '困难',
   },
 };
 
 const POINT_LABELS = ['0', '15', '30', '40', 'AD'];
 const GRAVITY = -13.8; // Crisp readable arc & hang-time after bounce
+
+function spinGravity(spin) {
+  return spin === 'topspin' ? GRAVITY * 1.24 : spin === 'slice' ? GRAVITY * 0.80 : GRAVITY;
+}
 
 // Subsystems
 const stadium = new CoastalStadiumScene(viewport);
@@ -284,11 +288,11 @@ function awardPoint(winner, headline, detail = '') {
 // ==================== BALLISTICS & PREDICTION ====================
 
 function launchBall({ start, targetX, targetZ, flightTime, spin = 'flat', color = '#38e8ff', ensureNetClear = false }) {
-  const gEff = spin === 'topspin' ? GRAVITY * 1.26 : spin === 'slice' ? GRAVITY * 0.78 : GRAVITY;
+  const gEff = spinGravity(spin);
   let T = Math.max(0.42, flightTime);
   if (ensureNetClear && ((start.z > 0.2 && targetZ < -0.2) || (start.z < -0.2 && targetZ > 0.2))) {
     const u = start.z / (start.z - targetZ);
-    const linearY = start.y + (0.12 - start.y) * u;
+    const linearY = start.y + (0.115 - start.y) * u;
     const minNetY = COURT.netHCenter + (spin === 'smash' ? 0.14 : 0.20);
     if (u > 0.05 && u < 0.95 && linearY < minNetY) {
       const neededArch = minNetY - linearY;
@@ -298,7 +302,7 @@ function launchBall({ start, targetX, targetZ, flightTime, spin = 'flat', color 
   }
   const vx = (targetX - start.x) / T;
   const vz = (targetZ - start.z) / T;
-  const vy = (0.12 - start.y - 0.5 * gEff * T * T) / T;
+  const vy = (0.115 - start.y - 0.5 * gEff * T * T) / T;
 
   game.ballPos.copy(start);
   game.ballVel.set(vx, vy, vz);
@@ -315,7 +319,7 @@ function computeBallPredictions() {
   // Fast forward-simulate trajectory to find exact first bounce & post-bounce waist-height strike apex!
   const p = game.ballPos.clone();
   const v = game.ballVel.clone();
-  const gEff = game.ballSpin === 'topspin' ? GRAVITY * 1.24 : game.ballSpin === 'slice' ? GRAVITY * 0.8 : GRAVITY;
+  const gEff = spinGravity(game.ballSpin);
   let bounced = false;
   let bouncePos = new THREE.Vector3(p.x, 0, p.z);
   let intercept = new THREE.Vector3(p.x, 1.0, game.lastHitter === 'ai' ? 11.2 : -11.2);
@@ -593,12 +597,10 @@ function executePlayerStroke(stroke) {
   const sideDir = stroke.side === 'forehand' ? -1 : 1; // FH sweeps Left (-1), BH sweeps Right (+1)
   let rawAim = sideDir * 0.32 + sideDir * (-timingErr * 0.62);
 
-  // REALISTIC RISK & REWARD (OUT BALLS!):
-  // - PERFECT timing and Topspin/Slice stay safely inside the lines.
-  // - Extreme wild early/late swings (> 1.85m off sweet spot) at high power can sail WIDE!
-  // - Blistering off-timing flat bombs (peakGyro > 1880 deg/s, absTiming > 0.95) can sail LONG!
-  const canGoWide = absTiming > 1.85 && stroke.power > 0.72 && effectiveSpin !== 'smash';
-  const aimCap = canGoWide ? 1.18 : 0.94;
+  // FITNESS-FIRST RALLY CONSISTENCY:
+  // Keep normal and gentle swings reliably inside the singles lines so rallies stay energetic and rewarding!
+  // Only extreme reckless full-power off-timing bombs (> 2250 deg/s) risk sailing slightly long.
+  const aimCap = 0.90;
   const aim = Math.max(-aimCap, Math.min(aimCap, rawAim));
 
   const aimDir = aim < -0.20 ? 'LEFT' : aim > 0.20 ? 'RIGHT' : 'CENTER';
@@ -617,25 +619,25 @@ function executePlayerStroke(stroke) {
       ? `VOLLEY · ${dirBadge}`
       : `${stroke.side === 'forehand' ? 'FOREHAND' : 'BACKHAND'} · ${dirBadge}`;
 
-  const targetX = aim * (COURT.singlesHalfW - 0.22);
-  let targetZ = -(7.9 + stroke.power * 3.3);
-  let flightT = 1.06 - stroke.power * 0.38;
+  const targetX = aim * (COURT.singlesHalfW - 0.42);
+  let targetZ = -(7.4 + stroke.power * 2.8);
+  let flightT = 1.06 - stroke.power * 0.36;
 
   if (effectiveSpin === 'topspin') {
-    targetZ = -(8.4 + stroke.power * 2.7); // Topspin dips safely inside baseline!
-    flightT = 1.04 - stroke.power * 0.32;
+    targetZ = -(7.8 + stroke.power * 2.5); // Topspin dips cleanly inside baseline!
+    flightT = 1.04 - stroke.power * 0.30;
   } else if (effectiveSpin === 'slice') {
-    targetZ = -(6.8 + stroke.power * 2.8);
-    flightT = 1.18 - stroke.power * 0.28;
+    targetZ = -(6.6 + stroke.power * 2.6);
+    flightT = 1.18 - stroke.power * 0.26;
   } else if (effectiveSpin === 'smash') {
-    targetZ = -(5.4 + stroke.power * 3.4);
+    targetZ = -(5.4 + stroke.power * 3.2);
     flightT = 0.46 - stroke.power * 0.10; // Thunderous overhead smash!
   } else if (effectiveStyle === 'volley') {
-    targetZ = -(4.4 + stroke.power * 2.9); // Crisp short angled net volley!
+    targetZ = -(4.4 + stroke.power * 2.8); // Crisp short angled net volley!
     flightT = 0.56 - stroke.power * 0.16;
-  } else if (stroke.peakGyro > 1880 && absTiming > 0.95) {
-    // Over-hitting flat off-timing can sail long past baseline (-11.885 m)!
-    targetZ = -(11.6 + (stroke.peakGyro - 1880) * 0.0022);
+  } else if (stroke.peakGyro > 2250 && absTiming > 1.35) {
+    // Only extreme wild off-timing bombs risk sailing past the baseline.
+    targetZ = -(11.7 + (stroke.peakGyro - 2250) * 0.002);
   }
 
   flightT = Math.max(0.38, flightT / timingBonus);
@@ -738,8 +740,8 @@ function executeAIShot(isServe = false, aiStretched = false) {
         : player.x < -0.65
           ? (spread * 0.55 + Math.random() * spread * 0.45)
           : (Math.random() < 0.5 ? -1 : 1) * (spread * 0.45 + Math.random() * spread * 0.55);
-      targetX = Math.max(-COURT.singlesHalfW + 0.22, Math.min(COURT.singlesHalfW - 0.22, aimOpen));
-      targetZ = game.difficulty === 'ace' ? (8.2 + Math.random() * 3.1) : (6.4 + Math.random() * 2.9);
+      targetX = Math.max(-COURT.singlesHalfW + 0.42, Math.min(COURT.singlesHalfW - 0.42, aimOpen));
+      targetZ = game.difficulty === 'ace' ? (7.8 + Math.random() * 2.6) : (6.4 + Math.random() * 2.7);
       spin = roll < 0.62 ? 'topspin' : roll < 0.78 ? 'slice' : 'flat';
       flightT = baseFlight + (spin === 'slice' ? 0.12 : 0);
       color = game.difficulty === 'ace' ? '#ff6b4a' : '#a3e635';
@@ -824,7 +826,7 @@ function stepMatch(dt) {
 
   // Active rally ball simulation
   const prevZ = game.ballPos.z;
-  const gEff = game.ballSpin === 'topspin' ? GRAVITY * 1.24 : game.ballSpin === 'slice' ? GRAVITY * 0.8 : GRAVITY;
+  const gEff = spinGravity(game.ballSpin);
   game.ballVel.y += gEff * dt;
   game.ballPos.addScaledVector(game.ballVel, dt);
   stadium.pushTrailPoint(game.ballPos);
