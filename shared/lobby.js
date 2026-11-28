@@ -16,6 +16,7 @@ const gamesGrid = $('games-grid');
 let catalog = null;
 let devices = [];
 let bridge = null;
+let lastGamesRenderKey = '';
 
 function renderBrowserWarning() {
   const browser = detectBrowserSupport();
@@ -64,6 +65,9 @@ function renderDevices() {
 
 function renderGames() {
   if (!catalog) return;
+  const renderKey = `${devices.length}:${catalog.games.length}`;
+  if (renderKey === lastGamesRenderKey) return;
+  lastGamesRenderKey = renderKey;
   gamesGrid.innerHTML = '';
   for (const g of catalog.games) {
     const card = document.createElement('article');
@@ -149,9 +153,11 @@ function setStatus(state, label) {
     } else {
       authBanner.hidden = true;
     }
-  } else {
+  } else if (state === 'connected') {
     authBanner.hidden = true;
   }
+  // Keep any visible disconnect/auth banner steady during silent reconnect ticks
+  // ('connecting' / 'handshaking') so the page never jumps up and down.
 }
 
 authRetryBtn.addEventListener('click', () => {
