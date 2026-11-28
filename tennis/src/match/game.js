@@ -1085,6 +1085,7 @@ function renderRemoteMenu() {
 function openMenu(mode) {
   menuMode = mode;
   if (mode === 'pause') pauseFocusIndex = 0;
+  poseTracker.recenterYaw();
   waveNav.reset();
   renderRemoteMenu();
 }
@@ -1094,6 +1095,7 @@ function closeMenu() {
     bridge.assignDevice(lastKnownDevices[0].id, 'racket');
   }
   menuMode = null;
+  poseTracker.recenterYaw();
   waveNav.reset();
   renderRemoteMenu();
 }
@@ -1133,10 +1135,11 @@ function activatePauseItem(id) {
   }
 }
 
-// Left/Right Wave Navigator for Difficulty & Pause menus (zero bounce-back!)
-// In StickS3 racket frame (gx = sample.gyro[1]):
-//   Wave LEFT  -> gx > +190 deg/s  -> step -1 (左移：困难 -> 中等 -> 简单)
-//   Wave RIGHT -> gx < -190 deg/s  -> step +1 (右移：简单 -> 中等 -> 困难)
+// 100% Yaw-FREE Left/Right Menu Navigator (Body-Frame Gravity Roll + Roll Flick!):
+// With thumb on the front voice button (screen facing you):
+//   - Tilt / flick top LEFT  -> tipTilt.x < -0.46 OR gz > +175 deg/s -> delta = -1 (左移：困难 -> 中等 -> 简单)
+//   - Tilt / flick top RIGHT -> tipTilt.x > +0.46 OR gz < -175 deg/s -> delta = +1 (右移：简单 -> 中等 -> 困难)
+// Completely independent of Yaw — Left is ALWAYS Left, Right is ALWAYS Right!
 const waveNav = {
   armed: true,
   quietSinceMs: 0,
@@ -1150,13 +1153,19 @@ const waveNav = {
   pushSample(sample) {
     if (menuMode !== 'difficulty' && menuMode !== 'pause') return;
     const now = performance.now();
-    const gx = sample.gyro[1]; // horizontal sweep axis matching tennis forehand (+)/backhand (-)
-    const absGx = Math.abs(gx);
+    // 1) Pure Yaw-free gravity roll: tipTilt.x > 0 = tilted RIGHT, tipTilt.x < 0 = tilted LEFT
+    const tipTilt = new THREE.Vector3(0, 1, 0).applyQuaternion(poseTracker.tiltOrientation);
+    const rollX = tipTilt.x;
+    // 2) Body-frame roll gyro (screen facing you): gz > 0 = rolling top LEFT, gz < 0 = rolling top RIGHT
+    const gz = sample.gyro[2];
+    // 3) Body-frame yaw sweep (sweeping stick left/right upright): -gyro[0] > 0 = LEFT, < 0 = RIGHT
+    const gy = -sample.gyro[0];
 
+    const isNeutral = Math.abs(rollX) < 0.24 && Math.abs(gz) < 65 && Math.abs(gy) < 85;
     if (!this.armed) {
-      if (absGx < 75) {
+      if (isNeutral) {
         if (!this.quietSinceMs) this.quietSinceMs = now;
-        if (now - this.quietSinceMs >= 80 && now - this.lastStepMs >= 460) {
+        if (now - this.quietSinceMs >= 80 && now - this.lastStepMs >= 420) {
           this.armed = true;
         }
       } else {
@@ -1165,13 +1174,13 @@ const waveNav = {
       return;
     }
 
-    if (now - this.lastStepMs < 460) return;
+    if (now - this.lastStepMs < 420) return;
 
     let delta = 0;
-    if (gx >= 190) {
-      delta = -1; // waved LEFT
-    } else if (gx <= -190) {
-      delta = 1; // waved RIGHT
+    if (rollX <= -0.46 || gz >= 175 || gy >= 210) {
+      delta = -1; // LEFT (往左歪 / 往左甩)
+    } else if (rollX >= 0.46 || gz <= -175 || gy <= -210) {
+      delta = 1; // RIGHT (往右歪 / 往右甩)
     }
     if (!delta) return;
 
@@ -1528,13 +1537,16 @@ function animate(now) {
     stepMatch(dt);
   }
 
-  // Update both full-body IK athletes (responsive full-arm + torso + vertical lift + racket tracking!)
+  // Update both full-body IK athletes:
+  // - Arm & torso position use 100% Yaw-free gravity Tilt + vertical lift (NEVER flips left/right!)
+  // - Racket uses clamped orientation (exact gravity tilt + bounded yaw) so it never wraps 180° behind back!
   const inGripCheck = menuMode === 'grip';
   player.update(
     dt,
-    game.streamingLive ? poseTracker.orientation : null,
+    game.streamingLive ? poseTracker.getClampedOrientation(1.25) : null,
     inGripCheck ? 0.95 : 0.65,
-    game.streamingLive ? poseTracker.liftOffset : 0
+    game.streamingLive ? poseTracker.liftOffset : 0,
+    game.streamingLive ? poseTracker.tiltOrientation : null
   );
   opponent.update(dt, null);
 

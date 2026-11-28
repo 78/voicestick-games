@@ -199,7 +199,7 @@ export class MatchPlayer {
     return new THREE.Vector3(this.x, 1.1, this.z);
   }
 
-  update(dt, liveIMUQuat = null, liveBlend = 0.38, liveLiftOffset = 0) {
+  update(dt, liveIMUQuat = null, liveBlend = 0.38, liveLiftOffset = 0, liveTiltQuat = null) {
     // 1. Smooth athletic movement toward targetX / targetZ with acceleration & braking
     const dx = this.targetX - this.x;
     const dz = this.targetZ - this.z;
@@ -324,17 +324,19 @@ export class MatchPlayer {
       composed.lHand[1] += breath;
     }
 
-    // 4. Live arm + torso follow + exact 1:1 sensor quaternion on the racket (matches proven character.js applyLiveIMUOrientation!)
+    // 4. Arm & torso follow driven EXCLUSIVELY by Yaw-free gravity Tilt (qTilt) + vertical lift!
+    // Result: raising right hand or tilting right NEVER flips to left, even if Yaw drifts!
     const liveFollow = !this.isOpponent && liveIMUQuat && (this.animState === 'ready' || this.animState === 'prep_fh' || this.animState === 'prep_bh');
     if (liveFollow) {
-      const tip = new THREE.Vector3(0, 1, 0).applyQuaternion(liveIMUQuat).normalize();
+      const armQuat = liveTiltQuat || liveIMUQuat;
+      const tip = new THREE.Vector3(0, 1, 0).applyQuaternion(armQuat).normalize();
       const reach = Math.max(0.35, Math.min(1.0, liveBlend));
 
-      // Keep hand cleanly on the natural right-to-center side unless player explicitly tilts far left
+      // Yaw-free gravity Roll (tip.x) + Pitch (tip.y/z) + upward acceleration liftOffset:
       const sideReach = Math.max(-0.55, Math.min(0.85, tip.x));
-      const tiltRaise = Math.max(-0.28, (tip.y - 0.55) * 0.45) + Math.max(0, tip.z) * 0.26;
+      const tiltRaise = Math.max(-0.28, (tip.y - 0.55) * 0.48) + Math.max(0, tip.z) * 0.28;
       const handX = lerp(composed.rHand[0], 0.22 + sideReach * 0.44, reach);
-      const handY = lerp(composed.rHand[1], Math.max(0.76, Math.min(1.82, 1.04 + tiltRaise + liveLiftOffset * 0.85)), reach);
+      const handY = lerp(composed.rHand[1], Math.max(0.76, Math.min(1.84, 1.04 + tiltRaise + liveLiftOffset * 0.85)), reach);
       const handZ = lerp(composed.rHand[2], Math.max(-0.52, Math.min(0.16, -0.36 + tip.z * 0.22 + Math.abs(sideReach) * 0.10)), reach);
       composed.rHand = [handX, handY, handZ];
 
@@ -357,7 +359,7 @@ export class MatchPlayer {
     this.currentPose = blendPose(this.currentPose, composed, 1 - Math.exp(-dt * activeRate));
     this.avatar.applyPose(this.currentPose);
 
-    // Apply the exact 1:1 sensor quaternion directly to the racket (zero reconstruction flip/distortion!)
+    // Apply clamped 1:1 sensor quaternion directly to the racket (zero reconstruction flip, never wraps 180° behind back!)
     if (liveFollow) {
       this.avatar.racket.quaternion.slerp(liveIMUQuat, liveBlend);
     }

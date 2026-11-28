@@ -48,6 +48,7 @@ export class RacketPoseTracker {
 
   reset() {
     this.orientation = new THREE.Quaternion();
+    this.tiltOrientation = new THREE.Quaternion();
     this.prevTimeMs = null;
     this.hasInitializedGravity = false;
     // True world-up (+Y) in racket frame when StickS3 stands upright (USB-C down).
@@ -59,35 +60,45 @@ export class RacketPoseTracker {
   }
 
   /**
+   * Computes the pure Yaw-free Tilt quaternion (Roll + Pitch anchored strictly to gravity).
+   * 100% immune to 6-axis Yaw drift: tilting right ALWAYS tilts right, tilting left ALWAYS tilts left!
+   */
+  updateTiltQuaternion() {
+    const invQ = this.orientation.clone().invert();
+    const gBody = this.refGravity.clone().applyQuaternion(invQ).normalize();
+    this.tiltOrientation.setFromUnitVectors(gBody, this.refGravity).normalize();
+  }
+
+  /**
+   * Returns visual racket orientation: exact Yaw-free gravity Roll/Pitch combined with
+   * yaw clamped smoothly to [-maxYawRad, +maxYawRad] so the racket can NEVER twist 180° backwards.
+   */
+  getClampedOrientation(maxYawRad = 1.25) {
+    // q = qYaw * qTilt  =>  qYaw = q * qTilt^{-1}
+    const qYaw = this.orientation.clone().multiply(this.tiltOrientation.clone().invert()).normalize();
+    const yawAngle = 2 * Math.atan2(qYaw.y, qYaw.w);
+    const wrapped = Math.atan2(Math.sin(yawAngle), Math.cos(yawAngle));
+    const clamped = Math.max(-maxYawRad, Math.min(maxYawRad, wrapped));
+    const qYawSafe = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), clamped);
+    return qYawSafe.multiply(this.tiltOrientation).normalize();
+  }
+
+  /**
    * Explicit user recenter (like Switch Sports / VR 3DoF recenter):
-   * Zeroes horizontal yaw to current facing while keeping physical gravity roll/pitch intact!
+   * Snaps horizontal yaw cleanly to 0 while keeping true physical gravity Roll/Pitch intact!
    */
   recenter() {
     this.calibrated = true;
-    this.recenterYaw();
+    this.orientation.copy(this.tiltOrientation);
     this.liftVel = 0;
     this.liftOffset = 0;
   }
 
   /**
-   * Removes accumulated horizontal yaw offset around world +Y without distorting roll/pitch.
+   * Silently zeroes horizontal yaw to neutral (q = qTilt) without distorting Roll/Pitch.
    */
   recenterYaw() {
-    const front = new THREE.Vector3(0, 0, 1).applyQuaternion(this.orientation);
-    const horiz = Math.hypot(front.x, front.z);
-    if (horiz > 0.2) {
-      const yawErr = Math.atan2(front.x, front.z);
-      const fix = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yawErr);
-      this.orientation.premultiply(fix).normalize();
-    } else {
-      // If screen is pointing straight up/down, align using racket shaft horizontal projection
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.orientation);
-      if (Math.hypot(up.x, up.z) > 0.2) {
-        const yawErr = Math.atan2(up.x, -up.z);
-        const fix = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yawErr);
-        this.orientation.premultiply(fix).normalize();
-      }
-    }
+    this.orientation.copy(this.tiltOrientation);
     this.liftVel = 0;
     this.liftOffset = 0;
   }
@@ -104,6 +115,7 @@ export class RacketPoseTracker {
     if (!this.hasInitializedGravity && gLen > 0.6) {
       const measured = accel.clone().divideScalar(gLen);
       this.orientation.setFromUnitVectors(measured, this.refGravity);
+      this.tiltOrientation.copy(this.orientation);
       this.hasInitializedGravity = true;
     }
 
@@ -153,9 +165,12 @@ export class RacketPoseTracker {
       this.orientation.multiply(step).normalize();
     }
 
+    // Always keep pure Yaw-free tilt quaternion in sync!
+    this.updateTiltQuaternion();
+
     // Short-term damped vertical lift estimate from world-frame linear vertical acceleration
     if (this.refGravity) {
-      const worldAcc = accel.clone().applyQuaternion(this.orientation);
+      const worldAcc = accel.clone().applyQuaternion(this.tiltOrientation);
       const linY = (worldAcc.y - this.refGravity.y) * 9.81;
       const deadbandY = Math.abs(linY) < 0.4 ? 0 : linY;
       this.liftVel = (this.liftVel + deadbandY * dt) * Math.exp(-dt * 4.0);
