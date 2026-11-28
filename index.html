@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoiceStick Games · 体感游戏大厅</title>
+  <link rel="stylesheet" href="./shared/lobby.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">🎮</div>
+        <div>
+          <h1 class="brand-title">VoiceStick Games</h1>
+          <p class="brand-sub">6 轴体感网页游戏大厅 · 开放本机 WebSocket 接口</p>
+        </div>
+      </div>
+
+      <div class="status-pill" id="status-pill">
+        <span class="dot" id="status-dot"></span>
+        <span id="status-text">正在连接本机 VoiceStick…</span>
+      </div>
+    </header>
+
+    <div class="banner warn" id="browser-banner" hidden></div>
+
+    <div class="banner info" id="auth-banner" hidden>
+      <div id="auth-banner-text"></div>
+      <button class="banner-btn" id="auth-retry-btn" hidden>重新连接</button>
+    </div>
+
+    <section class="device-bar">
+      <div class="device-bar-left">
+        <h2 id="device-title">等待连接本机 VoiceStick App</h2>
+        <p id="device-desc">在大厅浏览时设备仍保持语音输入功能，点击进入具体游戏后才会按需接管。</p>
+      </div>
+      <div class="device-chips" id="device-chips">
+        <span class="device-chip empty">检测中…</span>
+      </div>
+    </section>
+
+    <div class="section-heading">
+      <h2>全部游戏</h2>
+      <span>支持 Google Chrome / Microsoft Edge · 无需插件</span>
+    </div>
+
+    <main class="games-grid" id="games-grid"></main>
+
+    <footer class="footer">
+      <div>VoiceStick Open Motion Interface · <code>ws://127.0.0.1:47892</code>（仅开放 6 轴体感与按键，首次访问由本机弹窗授权）</div>
+      <div>
+        <a href="https://78.github.io/voicestick/" target="_blank" rel="noopener">VoiceStick Website</a>
+        ·
+        <a href="https://github.com/78/voicestick/blob/main/docs/protocol.md" target="_blank" rel="noopener">开放接口文档</a>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./shared/lobby.js"></script>
+</body>
+</html>

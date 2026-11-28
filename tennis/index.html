@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoiceStick Tennis · 阳光海滨公开赛</title>
+  <link rel="stylesheet" href="./src/match/match.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <!-- Top-Left: Broadcast Scoreboard -->
+  <header class="hud-top">
+    <div class="scoreboard-pill">
+      <div class="score-games">
+        <span class="team you">YOU</span>
+        <strong id="games-you">0</strong>
+        <span class="dash">-</span>
+        <strong id="games-ai">0</strong>
+        <span class="team ai">AI</span>
+      </div>
+      <div class="score-divider"></div>
+      <div class="score-points">
+        <strong id="pts-you">0</strong>
+        <span class="dash">-</span>
+        <strong id="pts-ai">0</strong>
+      </div>
+      <div class="score-divider"></div>
+      <div class="score-set" id="set-label">SET 1 · 连拍 <span id="rally-count">0</span></div>
+    </div>
+
+    <div class="top-right-controls">
+      <div class="diff-group" id="diff-group" title="对手难度">
+        <button class="diff-btn active" data-diff="casual">休闲</button>
+        <button class="diff-btn" data-diff="pro">进阶</button>
+        <button class="diff-btn" data-diff="ace">职业</button>
+      </div>
+      <button class="pill-btn" id="btn-mute" title="开关音效">🔊</button>
+      <button class="pill-btn" id="btn-recenter" title="回正球拍 (R)">回正</button>
+      <button class="pill-btn" id="btn-menu" title="菜单 / 暂停 (副键 / Esc)">☰ 菜单</button>
+      <button class="pill-btn" id="btn-save-log" title="保存本局诊断日志到本机" hidden>📋 日志 (<span id="log-count">0</span>)</button>
+    </div>
+  </header>
+
+  <!-- Remote-Controllable Start / Pause Menu Overlay -->
+  <div class="remote-menu-backdrop" id="remote-menu">
+    <div class="remote-menu-card">
+      <div class="remote-menu-kicker" id="menu-kicker">VOICESTICK TENNIS</div>
+      <h1 class="remote-menu-title" id="menu-title">阳光海滨网球公开赛</h1>
+      <div class="remote-menu-status" id="menu-status">正在连接本机 VoiceStick… 轻挥球拍绑定，或直接开始试玩</div>
+
+      <div class="remote-menu-list" id="remote-menu-list"></div>
+
+      <div class="remote-menu-hint">
+        <span>🕹 倾斜手腕切选项</span>
+        <span>·</span>
+        <span>主键确认</span>
+        <span>·</span>
+        <span>副键暂停/返回</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Center Broadcast Callout -->
+  <div class="callout-banner" id="callout-banner" hidden>
+    <div class="callout-main" id="callout-main">WINNER!</div>
+    <div class="callout-sub" id="callout-sub">正手斜线 · 128 km/h</div>
+  </div>
+
+  <!-- Bottom-Center Live Action Prompt -->
+  <div class="action-prompt" id="action-prompt">
+    <span id="prompt-text">正在连接 VoiceStick… 挥动球拍绑定，或按空格键直接试玩</span>
+  </div>
+
+  <!-- Bottom-Right Racket Telemetry Widget -->
+  <aside class="telemetry-card">
+    <div class="telemetry-racket-icon">🎾</div>
+    <div class="telemetry-body">
+      <div class="shot-badge" id="shot-badge">READY · WAIT SWING</div>
+      <div class="shot-speed-row">
+        <strong id="shot-speed">--</strong>
+        <span class="unit">km/h</span>
+        <span class="timing-tag" id="timing-tag"></span>
+      </div>
+      <div class="sensor-row">
+        <span class="sensor-dot" id="sensor-dot"></span>
+        <span id="sensor-status">连接中…</span>
+        <span class="model-tag" id="model-tag">个人模型</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom-Left Subtle Keyboard Help + Tucked Developer Studio Entry -->
+  <div class="kb-hint" id="kb-hint" hidden>
+    键盘：空格 发球/正手 · F 反手 · Q 上旋 · E 切削 · R 扣杀 · Esc 菜单
+  </div>
+  <a class="dev-corner-link" href="./studio.html" title="开发者动作校准与采集工作室">⚙ Dev</a>
+
+  <script type="module" src="./src/match/game.js"></script>
+</body>
+</html>

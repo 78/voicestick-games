@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "wsUrl": "ws://127.0.0.1:47892",
+  "games": [
+    {
+      "id": "tennis",
+      "title": "阳光海滨网球赛",
+      "subtitle": "Tennis Open",
+      "description": "单手持拍挥击正手、反手、上旋、切削与高压扣杀，支持休闲 / 进阶 / 职业三档 AI 对手与全程体感遥控。",
+      "icon": "🎾",
+      "accent": "#0ea5e9",
+      "devicesRequired": 1,
+      "roles": ["racket"],
+      "url": "./tennis/",
+      "playable": true,
+      "tags": ["6 轴体感", "单手持拍", "支持遥控"]
+    },
+    {
+      "id": "bowling",
+      "title": "体感保龄球",
+      "subtitle": "Strike Alley",
+      "description": "自然摆臂出手，通过手腕翻转控制弧线球旋转，挑战全中连击。",
+      "icon": "🎳",
+      "accent": "#f97316",
+      "devicesRequired": 1,
+      "roles": ["racket"],
+      "url": "",
+      "playable": false,
+      "tags": ["6 轴体感", "单手挥摆", "敬请期待"]
+    },
+    {
+      "id": "boxing",
+      "title": "双持体感拳击",
+      "subtitle": "Ring Boxing",
+      "description": "左右手各握一支 VoiceStick，识别直拳、勾拳与格挡闪避，挥动即可区分左右手。",
+      "icon": "🥊",
+      "accent": "#ef4444",
+      "devicesRequired": 2,
+      "roles": ["leftHand", "rightHand"],
+      "url": "",
+      "playable": false,
+      "tags": ["6 轴体感", "双手设备", "敬请期待"]
+    },
+    {
+      "id": "dance",
+      "title": "节奏体感舞厅",
+      "subtitle": "Rhythm Dance",
+      "description": "跟随节拍双持挥动与姿态匹配，用 6 轴加速度和陀螺仪实时判定节拍与动作完成度。",
+      "icon": "💃",
+      "accent": "#a855f7",
+      "devicesRequired": 2,
+      "roles": ["leftHand", "rightHand"],
+      "url": "",
+      "playable": false,
+      "tags": ["6 轴体感", "双手设备", "敬请期待"]
+    }
+  ]
+}
