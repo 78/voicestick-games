@@ -39,6 +39,9 @@ const menuKickerEl = $('menu-kicker');
 const menuTitleEl = $('menu-title');
 const menuStatusEl = $('menu-status');
 const remoteMenuListEl = $('remote-menu-list');
+const wsAlertBanner = $('ws-alert-banner');
+const wsAlertText = $('ws-alert-text');
+const wsAlertRetry = $('ws-alert-retry');
 if (btnSaveLog && DEV_MODE) btnSaveLog.hidden = false;
 
 // ==================== MATCH DIAGNOSTIC LOGGER ====================
@@ -1132,14 +1135,99 @@ remoteNav.setEnabled(true);
 
 // ==================== WEBSOCKET STICK S3 BRIDGE ====================
 
+let hadConnectedOnce = false;
+let disconnectBannerActive = false;
+
+function updateWsAlertBanner(status, label) {
+  if (!wsAlertBanner || !wsAlertText) return;
+  if (status === 'connected') {
+    wsAlertBanner.hidden = true;
+    disconnectBannerActive = false;
+    return;
+  }
+  if (status === 'auth_required') {
+    wsAlertBanner.hidden = false;
+    wsAlertBanner.className = 'ws-alert-banner warn';
+    wsAlertText.textContent = '请在电脑弹出的 VoiceStick 授权窗口中点击「允许」';
+    if (wsAlertRetry) wsAlertRetry.hidden = true;
+    return;
+  }
+  if (status === 'auth_denied' || status === 'superseded' || status === 'disconnected') {
+    disconnectBannerActive = true;
+    wsAlertBanner.hidden = false;
+    wsAlertBanner.className = 'ws-alert-banner';
+    wsAlertText.textContent =
+      status === 'auth_denied'
+        ? '已拒绝此网站访问本机 VoiceStick'
+        : status === 'superseded'
+          ? '体感连接已被另一个浏览器标签页接管'
+          : hadConnectedOnce
+            ? '与本机 VoiceStick 连接已断开，正在自动重连…'
+            : '未检测到本机 VoiceStick App，正在重连…（可用键盘试玩）';
+    if (wsAlertRetry) wsAlertRetry.hidden = false;
+    return;
+  }
+  if (disconnectBannerActive && (status === 'connecting' || status === 'handshaking')) {
+    wsAlertBanner.hidden = false;
+    wsAlertBanner.className = 'ws-alert-banner warn';
+    wsAlertText.textContent =
+      status === 'handshaking' ? '正在重新验证授权…' : '正在尝试重连本机 VoiceStick…';
+    if (wsAlertRetry) wsAlertRetry.hidden = false;
+  }
+}
+
 const bridge = new MotionBridgeClient({
   wsUrl: WS_URL,
   onStatus(status, label) {
     lastBridgeStatus = status;
     lastBridgeLabel = label;
-    sensorDot.className = `sensor-dot ${status === 'connected' ? 'live' : ''}`;
+
+    if (status === 'connected') {
+      const wasDisconnected = hadConnectedOnce && disconnectBannerActive;
+      hadConnectedOnce = true;
+      sensorDot.className = 'sensor-dot live';
+      if (!game.streamingLive) sensorStatus.textContent = label;
+      updateWsAlertBanner(status, label);
+      if (wasDisconnected && menuMode === null) {
+        showCallout('已重新连接', '轻挥球拍即可恢复体感', 1500);
+      }
+      updateMenuStatusBanner();
+      return;
+    }
+
+    if (status === 'disconnected' || status === 'auth_denied' || status === 'superseded') {
+      const wasLive = game.streamingLive;
+      game.streamingLive = false;
+      game.boundDeviceId = null;
+      game.boundDeviceName = null;
+      game.hz = 0;
+      lastKnownDevices = [];
+
+      sensorDot.className = 'sensor-dot err';
+      sensorStatus.textContent = label;
+      kbHint.hidden = false;
+      updateWsAlertBanner(status, label);
+
+      if (wasLive && menuMode === null) {
+        showCallout(
+          status === 'superseded' ? '连接被接管' : '连接已断开',
+          status === 'superseded' ? '另一个标签页正在使用 VoiceStick' : '与本机 VoiceStick 断开，正在重连…',
+          2400
+        );
+        promptText.textContent = '与本机 VoiceStick 连接已断开，重连中…（也可按空格键继续）';
+      }
+      if (wasLive) {
+        renderRemoteMenu();
+      } else {
+        updateMenuStatusBanner();
+      }
+      return;
+    }
+
+    sensorDot.className = 'sensor-dot';
     if (!game.streamingLive) sensorStatus.textContent = label;
     kbHint.hidden = game.streamingLive;
+    updateWsAlertBanner(status, label);
     updateMenuStatusBanner();
   },
   onRoster(roster) {
@@ -1260,6 +1348,10 @@ btnMenu?.addEventListener('click', () => {
 
 btnSaveLog?.addEventListener('click', () => {
   matchLog.flush(false);
+});
+
+wsAlertRetry?.addEventListener('click', () => {
+  bridge.connect();
 });
 
 function synthStroke(label) {

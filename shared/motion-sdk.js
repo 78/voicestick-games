@@ -145,6 +145,7 @@ export class VoiceStickMotionClient {
       });
 
       ws.addEventListener('close', () => {
+        this.ws = null;
         this.connected = false;
         this.authorized = false;
         if (!this.superseded && !this.authDenied) {

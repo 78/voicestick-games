@@ -248,7 +248,7 @@ export class MotionBridgeClient {
             this.superseded = true;
             this.connected = false;
             this.authorized = false;
-            this.onStatus?.('disconnected', '已在另一个标签页接管');
+            this.onStatus?.('superseded', '已在另一个标签页接管');
           } else if (msg.type === 'roster' && msg.roster) {
             this.onRoster?.(msg.roster);
           } else if (msg.type === 'identify' && msg.deviceId) {
@@ -262,10 +262,11 @@ export class MotionBridgeClient {
       });
 
       ws.addEventListener('close', () => {
+        this.ws = null;
         this.connected = false;
         this.authorized = false;
         if (this.superseded || this.authDenied) return;
-        this.onStatus?.('disconnected', '未连接 VoiceStick，重连中…');
+        this.onStatus?.('disconnected', '与本机 VoiceStick 断开，重连中…');
         this.scheduleReconnect();
       });
 

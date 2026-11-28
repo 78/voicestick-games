@@ -132,6 +132,12 @@ function setStatus(state, label) {
     authBannerText.innerHTML =
       '<strong>已拒绝授权：</strong>你拒绝了此网站访问 VoiceStick。如需重新授权，可点击右侧按钮再次发起请求。';
     authRetryBtn.hidden = false;
+  } else if (state === 'superseded') {
+    authBanner.hidden = false;
+    authBanner.className = 'banner warn';
+    authBannerText.innerHTML =
+      '<strong>已在另一个标签页接管：</strong>本机 VoiceStick 体感连接当前由其他页面使用，点击右侧按钮可切回本页。';
+    authRetryBtn.hidden = false;
   } else if (state === 'disconnected') {
     const browser = detectBrowserSupport();
     if (browser.supported) {
@@ -171,6 +177,9 @@ async function boot() {
     wsUrl,
     passive: true,
     onStatus(state, label) {
+      if (state === 'disconnected' || state === 'auth_denied' || state === 'superseded') {
+        devices = [];
+      }
       setStatus(state, label);
       renderDevices();
       renderGames();
