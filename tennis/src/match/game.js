@@ -1135,57 +1135,61 @@ function activatePauseItem(id) {
   }
 }
 
-// 100% Yaw-FREE Left/Right Menu Navigator (Body-Frame Gravity Roll + Roll Flick!):
+// 100% Bounce-Free Gravity Tilt-Pulse Menu Navigator (NO gyro velocity!):
 // With thumb on the front voice button (screen facing you):
-//   - Tilt / flick top LEFT  -> tipTilt.x < -0.46 OR gz > +175 deg/s -> delta = -1 (左移：困难 -> 中等 -> 简单)
-//   - Tilt / flick top RIGHT -> tipTilt.x > +0.46 OR gz < -175 deg/s -> delta = +1 (右移：简单 -> 中等 -> 困难)
-// Completely independent of Yaw — Left is ALWAYS Left, Right is ALWAYS Right!
+//   - Tilt wrist RIGHT (~25°, rollX >= +0.42) -> steps RIGHT (+1) ONCE
+//   - Return wrist upright (|rollX| < 0.22)   -> re-arms cleanly (NEVER crosses -0.42, ZERO bounce-back!)
+//   - Tilt wrist LEFT  (~25°, rollX <= -0.42) -> steps LEFT  (-1) ONCE
+//   - Return wrist upright (|rollX| < 0.22)   -> re-arms cleanly!
 const waveNav = {
   armed: true,
-  quietSinceMs: 0,
+  neutralSinceMs: 0,
   lastStepMs: 0,
   lastButtonMs: 0,
   reset() {
     this.armed = true;
-    this.quietSinceMs = 0;
+    this.neutralSinceMs = 0;
     this.lastStepMs = performance.now();
   },
   pushSample(sample) {
     if (menuMode !== 'difficulty' && menuMode !== 'pause') return;
     const now = performance.now();
-    // 1) Pure Yaw-free gravity roll: tipTilt.x > 0 = tilted RIGHT, tipTilt.x < 0 = tilted LEFT
-    const tipTilt = new THREE.Vector3(0, 1, 0).applyQuaternion(poseTracker.tiltOrientation);
-    const rollX = tipTilt.x;
-    // 2) Body-frame roll gyro (screen facing you): gz > 0 = rolling top LEFT, gz < 0 = rolling top RIGHT
-    const gz = sample.gyro[2];
-    // 3) Body-frame yaw sweep (sweeping stick left/right upright): -gyro[0] > 0 = LEFT, < 0 = RIGHT
-    const gy = -sample.gyro[0];
+    // Direct body-frame gravity roll (100% Yaw-free, 100% drift-free):
+    // In racket frame (a[1], -a[0], a[2]): upright = (0, +1, 0);
+    // Tilt top RIGHT -> a_racket.x < 0, so rollRight = -a_racket.x / |a| > 0!
+    // Tilt top LEFT  -> a_racket.x > 0, so rollRight = -a_racket.x / |a| < 0!
+    const ax = sample.accel[1];
+    const ay = -sample.accel[0];
+    const az = sample.accel[2];
+    const mag = Math.hypot(ax, ay, az);
+    // Ignore strong linear shakes; read clean gravity tilt only
+    if (mag < 0.7 || mag > 1.45) return;
+    const rollRight = -ax / mag;
 
-    const isNeutral = Math.abs(rollX) < 0.24 && Math.abs(gz) < 65 && Math.abs(gy) < 85;
     if (!this.armed) {
-      if (isNeutral) {
-        if (!this.quietSinceMs) this.quietSinceMs = now;
-        if (now - this.quietSinceMs >= 80 && now - this.lastStepMs >= 420) {
+      if (Math.abs(rollRight) < 0.22) {
+        if (!this.neutralSinceMs) this.neutralSinceMs = now;
+        if (now - this.neutralSinceMs >= 100 && now - this.lastStepMs >= 320) {
           this.armed = true;
         }
       } else {
-        this.quietSinceMs = 0;
+        this.neutralSinceMs = 0;
       }
       return;
     }
 
-    if (now - this.lastStepMs < 420) return;
+    if (now - this.lastStepMs < 320) return;
 
     let delta = 0;
-    if (rollX <= -0.46 || gz >= 175 || gy >= 210) {
-      delta = -1; // LEFT (往左歪 / 往左甩)
-    } else if (rollX >= 0.46 || gz <= -175 || gy <= -210) {
-      delta = 1; // RIGHT (往右歪 / 往右甩)
+    if (rollRight <= -0.42) {
+      delta = -1; // tilted LEFT -> move left
+    } else if (rollRight >= 0.42) {
+      delta = 1; // tilted RIGHT -> move right
     }
     if (!delta) return;
 
     this.armed = false;
-    this.quietSinceMs = 0;
+    this.neutralSinceMs = 0;
     this.lastStepMs = now;
     stepMenuByDelta(delta);
   },
@@ -1370,6 +1374,16 @@ const bridge = new MotionBridgeClient({
     }
 
     poseTracker.update(sample);
+    // Allow test-swings right on Step 1 Grip Check so user can feel forehand/backhand swing immediately!
+    if (menuMode === 'grip') {
+      const testStroke = classifier.push(sample);
+      if (testStroke) {
+        player.triggerSwing(testStroke.label, testStroke.color);
+        sfx.ensure();
+        sfx.racketHit({ power: 0.45, spin: testStroke.spin });
+      }
+      return;
+    }
     if (menuMode !== null) {
       waveNav.pushSample(sample);
       return;

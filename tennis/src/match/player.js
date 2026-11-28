@@ -324,44 +324,16 @@ export class MatchPlayer {
       composed.lHand[1] += breath;
     }
 
-    // 4. Arm & torso follow driven EXCLUSIVELY by Yaw-free gravity Tilt (qTilt) + vertical lift!
-    // Result: raising right hand or tilting right NEVER flips to left, even if Yaw drifts!
-    const liveFollow = !this.isOpponent && liveIMUQuat && (this.animState === 'ready' || this.animState === 'prep_fh' || this.animState === 'prep_bh');
-    if (liveFollow) {
-      const armQuat = liveTiltQuat || liveIMUQuat;
-      const tip = new THREE.Vector3(0, 1, 0).applyQuaternion(armQuat).normalize();
-      const reach = Math.max(0.35, Math.min(1.0, liveBlend));
-
-      // Yaw-free gravity Roll (tip.x) + Pitch (tip.y/z) + upward acceleration liftOffset:
-      const sideReach = Math.max(-0.55, Math.min(0.85, tip.x));
-      const tiltRaise = Math.max(-0.28, (tip.y - 0.55) * 0.48) + Math.max(0, tip.z) * 0.28;
-      const handX = lerp(composed.rHand[0], 0.22 + sideReach * 0.44, reach);
-      const handY = lerp(composed.rHand[1], Math.max(0.76, Math.min(1.84, 1.04 + tiltRaise + liveLiftOffset * 0.85)), reach);
-      const handZ = lerp(composed.rHand[2], Math.max(-0.52, Math.min(0.16, -0.36 + tip.z * 0.22 + Math.abs(sideReach) * 0.10)), reach);
-      composed.rHand = [handX, handY, handZ];
-
-      composed.torsoYaw = lerp(composed.torsoYaw, Math.max(-0.55, Math.min(0.55, -sideReach * 0.48)), reach * 0.75);
-
-      const highFactor = Math.max(0, Math.min(1, (handY - 1.28) / 0.50));
-      composed.rElbowPole = [
-        lerp(composed.rElbowPole[0], 0.68 + Math.max(0, sideReach) * 0.18, reach),
-        lerp(composed.rElbowPole[1], -0.56 + highFactor * 1.08, reach),
-        lerp(composed.rElbowPole[2], 0.44 - highFactor * 0.18, reach),
-      ];
-      composed.lHand = [
-        lerp(composed.lHand[0], -0.24 - sideReach * 0.14, reach * 0.75),
-        lerp(composed.lHand[1], 1.06 + highFactor * 0.12, reach * 0.75),
-        lerp(composed.lHand[2], -0.34, reach * 0.75),
-      ];
-    }
-
-    const activeRate = liveFollow ? Math.max(blendRate, 18) : blendRate;
-    this.currentPose = blendPose(this.currentPose, composed, 1 - Math.exp(-dt * activeRate));
+    // 4. Nintendo Switch Sports-style clean avatar animation:
+    // Body stance & left/right side are driven cleanly by game context (ready / fhPrep / bhPrep / swing),
+    // so the protagonist NEVER flips left<->right or twists behind their back from 6-axis Yaw drift!
+    // In Grip Check mode (liveBlend >= 0.8), mirror subtle upright wrist roll/pitch only.
+    this.currentPose = blendPose(this.currentPose, composed, 1 - Math.exp(-dt * blendRate));
     this.avatar.applyPose(this.currentPose);
 
-    // Apply clamped 1:1 sensor quaternion directly to the racket (zero reconstruction flip, never wraps 180° behind back!)
-    if (liveFollow) {
-      this.avatar.racket.quaternion.slerp(liveIMUQuat, liveBlend);
+    if (!this.isOpponent && liveTiltQuat && liveBlend >= 0.8 && this.animState === 'ready') {
+      // Gentle grip-check preview: tilt racket face directly with pure gravity roll/pitch (capped smoothly)
+      this.avatar.racket.quaternion.slerp(liveTiltQuat, 0.55);
     }
 
     // Swing arc ribbon on racket tip during active swing!
