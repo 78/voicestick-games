@@ -324,13 +324,43 @@ export class MatchPlayer {
       composed.lHand[1] += breath;
     }
 
-    this.currentPose = blendPose(this.currentPose, composed, 1 - Math.exp(-dt * blendRate));
-    this.avatar.applyPose(this.currentPose);
+    // 4. Full-body live arm + torso + racket IK mirroring from real 6-axis VoiceStick!
+    // When you point right/left/up/down, the protagonist actually reaches their arm out and turns their torso.
+    const liveFollow = !this.isOpponent && liveIMUQuat && (this.animState === 'ready' || this.animState === 'prep_fh' || this.animState === 'prep_bh');
+    if (liveFollow) {
+      const tip = new THREE.Vector3(0, 1, 0).applyQuaternion(liveIMUQuat).normalize();
+      const face = new THREE.Vector3(0, 0, 1).applyQuaternion(liveIMUQuat).normalize();
+      const reach = Math.max(0.35, Math.min(1.0, liveBlend));
 
-    // Live wrist follow for protagonist when holding ready/prep with real StickS3
-    if (!this.isOpponent && liveIMUQuat && (this.animState === 'ready' || this.animState === 'prep_fh' || this.animState === 'prep_bh')) {
-      this.avatar.racket.quaternion.slerp(liveIMUQuat, liveBlend);
+      // Reach right arm naturally toward where the racket points (right, left, forward, high, low)
+      const handX = lerp(composed.rHand[0], Math.max(-0.34, Math.min(0.62, 0.20 + tip.x * 0.44)), reach);
+      const handY = lerp(composed.rHand[1], Math.max(0.74, Math.min(1.56, 1.02 + (tip.y - 0.55) * 0.42)), reach);
+      const handZ = lerp(composed.rHand[2], Math.max(-0.56, Math.min(0.24, -0.34 + tip.z * 0.30 + Math.abs(tip.x) * 0.14)), reach);
+      composed.rHand = [handX, handY, handZ];
+
+      // Rotate upper torso smoothly to match the reaching arm (realistic athletic shoulder turn!)
+      composed.torsoYaw = lerp(composed.torsoYaw, Math.max(-0.75, Math.min(0.75, -tip.x * 0.65)), reach * 0.75);
+
+      // Drive elbow pole & left balance hand cleanly so IK arm never folds awkwardly
+      composed.rElbowPole = [
+        lerp(composed.rElbowPole[0], 0.68 + tip.x * 0.22, reach),
+        lerp(composed.rElbowPole[1], -0.55 + Math.max(0, tip.y - 0.6) * 0.55, reach),
+        lerp(composed.rElbowPole[2], 0.42 + Math.max(0, tip.z) * 0.25, reach),
+      ];
+      composed.lHand = [
+        lerp(composed.lHand[0], -0.22 - tip.x * 0.20, reach * 0.8),
+        lerp(composed.lHand[1], 1.06 + Math.max(0, tip.y - 0.5) * 0.14, reach * 0.8),
+        lerp(composed.lHand[2], -0.36 + Math.abs(tip.x) * 0.18, reach * 0.8),
+      ];
+
+      // Drive racket shaft & face directly through avatar IK (no detached wrist!)
+      composed.racketDir = lerp3(composed.racketDir, [tip.x, tip.y, tip.z], reach);
+      composed.racketNormal = lerp3(composed.racketNormal, [face.x, face.y, face.z], reach);
     }
+
+    const activeRate = liveFollow ? Math.max(blendRate, 18) : blendRate;
+    this.currentPose = blendPose(this.currentPose, composed, 1 - Math.exp(-dt * activeRate));
+    this.avatar.applyPose(this.currentPose);
 
     // Swing arc ribbon on racket tip during active swing!
     if (this.animState === 'swing' && this.swingTimer < this.swingDuration * 0.72) {

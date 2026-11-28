@@ -49,7 +49,9 @@ export class RacketPoseTracker {
   reset() {
     this.orientation = new THREE.Quaternion();
     this.prevTimeMs = null;
-    this.refGravity = null;
+    // Always anchor to true physical world-up (+Y in racket frame when StickS3 stands upright).
+    // Never capture a crooked hand angle as gravity reference!
+    this.refGravity = new THREE.Vector3(0, 1, 0);
     this.gyroBias.set(0, 0, 0);
     this.quietTime = 0;
     this.liftVel = 0;
@@ -57,8 +59,7 @@ export class RacketPoseTracker {
   }
 
   /**
-   * Pure recenter matching RacketPose.swift (`pose = RacketPose()`):
-   * Simply zeroes current orientation & gravity reference cleanly without poisoning gyroBias!
+   * Pure recenter: snaps horizontal yaw back to facing forward and aligns pitch/roll cleanly to true gravity.
    */
   recenter() {
     this.calibrated = true;
@@ -66,11 +67,11 @@ export class RacketPoseTracker {
   }
 
   /**
-   * Snaps only horizontal yaw drift back to facing the user (+Z) while preserving real tilt.
+   * Snaps only horizontal yaw drift back to facing the user (+Z) while preserving real gravity tilt.
    */
   recenterYaw() {
     const front = new THREE.Vector3(0, 0, 1).applyQuaternion(this.orientation);
-    if (Math.hypot(front.x, front.z) > 0.25) {
+    if (Math.hypot(front.x, front.z) > 0.2) {
       const yawErr = Math.atan2(front.x, front.z);
       const fix = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yawErr);
       this.orientation.premultiply(fix).normalize();
@@ -85,8 +86,8 @@ export class RacketPoseTracker {
 
     const gLen = accel.length();
     const gSpeed = gyroRaw.length();
-    // Only estimate gyro bias when truly stationary (matches RacketPose.swift: < 1.2 deg/s!)
-    const atRest = Math.abs(gLen - 1) < 0.06 && gSpeed < 1.2;
+    // Estimate gyro bias whenever genuinely still (< 2.5 deg/s)
+    const atRest = Math.abs(gLen - 1) < 0.06 && gSpeed < 2.5;
 
     let elapsed = null;
     if (this.prevTimeMs !== null) {
@@ -95,10 +96,6 @@ export class RacketPoseTracker {
     }
     this.prevTimeMs = sample.deviceMs;
 
-    if (!this.refGravity && Math.abs(gLen - 1) < 0.08 && gSpeed < 30) {
-      this.refGravity = accel.clone().divideScalar(gLen).applyQuaternion(this.orientation);
-    }
-
     if (elapsed === null || elapsed > 180) {
       this.quietTime = 0;
       return this.orientation;
@@ -106,17 +103,19 @@ export class RacketPoseTracker {
 
     const dt = elapsed / 1000;
     this.quietTime = atRest ? this.quietTime + dt : 0;
-    if (this.quietTime > 0.5) {
-      const alpha = Math.min(1, dt / 2);
+    if (this.quietTime > 0.35) {
+      const alpha = Math.min(1, dt / 1.5);
       this.gyroBias.lerp(gyroRaw, alpha);
     }
 
     const omega = gyroRaw.clone().sub(this.gyroBias).multiplyScalar(Math.PI / 180);
-    if (this.refGravity && Math.abs(gLen - 1) < 0.08 && gSpeed < 45) {
+    // Stronger complementary gravity fusion (locked to true world up (0,1,0)) so roll/pitch NEVER accumulate drift!
+    if (Math.abs(gLen - 1) < 0.14 && gSpeed < 120) {
       const invQ = this.orientation.clone().invert();
       const expected = this.refGravity.clone().applyQuaternion(invQ);
       const measured = accel.clone().divideScalar(gLen);
-      const corr = new THREE.Vector3().crossVectors(measured, expected).multiplyScalar(1.5);
+      const gain = gSpeed < 25 ? 3.2 : 1.6;
+      const corr = new THREE.Vector3().crossVectors(measured, expected).multiplyScalar(gain);
       omega.add(corr);
     }
 
@@ -126,15 +125,17 @@ export class RacketPoseTracker {
       this.orientation.multiply(step).normalize();
     }
 
-    // Gentle 6-axis yaw-drift cure: when holding relatively still (< 35 deg/s) and upright,
-    // slowly pull horizontal heading drift back toward facing the user without touching pitch/roll tilt.
-    if (gSpeed < 35 && Math.abs(gLen - 1) < 0.12) {
+    // 6-axis yaw-drift cure (no magnetometer on 6-axis IMU):
+    // When held upright & steady/slow (< 45 deg/s), smoothly pull accumulated horizontal yaw drift
+    // back to neutral facing so placing StickS3 upright on the desk always looks straight!
+    if (gSpeed < 45 && Math.abs(gLen - 1) < 0.12) {
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.orientation);
-      if (up.y > 0.35) {
+      if (up.y > 0.55) {
         const front = new THREE.Vector3(0, 0, 1).applyQuaternion(this.orientation);
-        if (Math.hypot(front.x, front.z) > 0.3) {
+        if (Math.hypot(front.x, front.z) > 0.25) {
           const yawErr = Math.atan2(front.x, front.z);
-          const pull = -yawErr * Math.min(1, dt * 0.45);
+          const yawGain = atRest ? 2.2 : 0.85;
+          const pull = -yawErr * Math.min(1, dt * yawGain);
           const qFix = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), pull);
           this.orientation.premultiply(qFix).normalize();
         }

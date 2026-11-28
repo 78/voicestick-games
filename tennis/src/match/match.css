@@ -36,13 +36,13 @@ html, body {
   z-index: 0;
 }
 
-/* Top Broadcast Bar */
+/* Top Broadcast Bar (always stays above wizard overlays so top-right controls remain clickable!) */
 .hud-top {
   position: fixed;
   top: 18px;
   left: 20px;
   right: 20px;
-  z-index: 20;
+  z-index: 55;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -146,8 +146,9 @@ html, body {
   font-weight: 900;
 }
 
-/* Top-Right Controls (no mid-match difficulty switcher!) */
+/* Top-Right Controls (no mid-match difficulty switcher; pinned right even when scoreboard is hidden!) */
 .top-right-controls {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 10px;

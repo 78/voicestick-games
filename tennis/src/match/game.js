@@ -363,6 +363,7 @@ function setupNextPoint() {
   game.aiReactTimer = 0;
   game.aiPlannedHit = false;
   game.aiSwingTriggered = false;
+  poseTracker.recenterYaw();
   stadium.clearTrail();
   stadium.setLandingMarker(0, 0, false);
 
@@ -1528,9 +1529,9 @@ function animate(now) {
     stepMatch(dt);
   }
 
-  // Update both full-body IK athletes (stronger 1:1 live wrist tracking during Grip Check!)
+  // Update both full-body IK athletes (responsive full-arm + torso + racket tracking!)
   const inGripCheck = menuMode === 'grip';
-  player.update(dt, game.streamingLive ? poseTracker.orientation : null, inGripCheck ? 0.86 : 0.38);
+  player.update(dt, game.streamingLive ? poseTracker.orientation : null, inGripCheck ? 0.95 : 0.65);
   opponent.update(dt, null);
 
   // Sync ball & shadow meshes
