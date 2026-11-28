@@ -199,7 +199,7 @@ export class MatchPlayer {
     return new THREE.Vector3(this.x, 1.1, this.z);
   }
 
-  update(dt, liveIMUQuat = null) {
+  update(dt, liveIMUQuat = null, liveBlend = 0.38) {
     // 1. Smooth athletic movement toward targetX / targetZ with acceleration & braking
     const dx = this.targetX - this.x;
     const dz = this.targetZ - this.z;
@@ -327,9 +327,9 @@ export class MatchPlayer {
     this.currentPose = blendPose(this.currentPose, composed, 1 - Math.exp(-dt * blendRate));
     this.avatar.applyPose(this.currentPose);
 
-    // Optional subtle live wrist follow for protagonist when holding ready/prep with real StickS3
+    // Live wrist follow for protagonist when holding ready/prep with real StickS3
     if (!this.isOpponent && liveIMUQuat && (this.animState === 'ready' || this.animState === 'prep_fh' || this.animState === 'prep_bh')) {
-      this.avatar.racket.quaternion.slerp(liveIMUQuat, 0.38);
+      this.avatar.racket.quaternion.slerp(liveIMUQuat, liveBlend);
     }
 
     // Swing arc ribbon on racket tip during active swing!

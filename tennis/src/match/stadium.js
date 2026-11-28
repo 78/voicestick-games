@@ -503,6 +503,12 @@ export class CoastalStadiumScene {
     this.landingRing.scale.set(pulse, 1, pulse);
   }
 
+  updateGripCameraGoal(playerX, playerZ) {
+    // Close-up 3/4 portrait camera showing the protagonist & live racket clearly on the left side!
+    this.camGoalPos.set(playerX + 1.15, 1.72, playerZ + 2.75);
+    this.camGoalTarget.set(playerX + 0.78, 1.20, playerZ - 0.15);
+  }
+
   updateCameraGoal(playerX, playerZ, ballPos, inRally) {
     // Sleek Switch/TopSpin dynamic behind-the-player broadcast camera (tracks net approaches & high lobs!)
     const camX = playerX * 0.48;

@@ -183,15 +183,19 @@ export class PersonalStrokeClassifier {
       // Fast causal post-peak confirm (matches exported [-200ms, +60ms] causal templates!)
       const postWaitMs = (this.model?.postWindowSec ?? 0.06) * 1000;
       if (now - this.peakTimeMs >= postWaitMs || (now - this.peakTimeMs >= 45 && mag < this.peakMag * 0.5)) {
-        const result = this.peakMag >= minSwingPeak ? this.classifyWindow() : null;
+        // ARM-LIFT GUARD: Raising/cocking the racket vertically produces high Gy/Gz with weak Gx.
+        // Real forehand (+Gx) and backhand (-Gx) strokes carry strong sweep rotation around Gx.
+        const absGx = Math.abs(this.peakGx);
+        const hasSweepComponent = absGx >= 280 && absGx >= this.peakMag * 0.40;
+        const result = (this.peakMag >= minSwingPeak && hasSweepComponent) ? this.classifyWindow() : null;
         if (!result) {
           this.onDiagnostic?.({
-            event: 'peak_below_min',
+            event: hasSweepComponent ? 'peak_below_min' : 'lift_only_ignored',
             peakMag: Math.round(this.peakMag),
             peakGx: Math.round(this.peakGx),
             minSwingPeak,
           });
-          // Do NOT enter cooldown on a rejected/weak backswing peak!
+          // Do NOT enter cooldown on a rejected/weak arm-lift or backswing peak!
           this.state = 'idle';
           this.peakMag = 0;
           return null;

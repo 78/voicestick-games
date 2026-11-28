@@ -4,7 +4,7 @@ import { MatchPlayer } from './player.js';
 import { PersonalStrokeClassifier, STROKE_META } from './classifier.js';
 import { TennisSFX } from './sfx.js';
 import { MotionBridgeClient, RacketPoseTracker } from '../imu.js';
-import { RemoteMenuController, detectBrowserSupport } from '../../../shared/motion-sdk.js';
+import { detectBrowserSupport } from '../../../shared/motion-sdk.js';
 
 const params = new URLSearchParams(window.location.search);
 const WS_URL = params.get('ws') || 'ws://127.0.0.1:47892';
@@ -12,11 +12,13 @@ const DEV_MODE = params.get('dev') === '1';
 
 const $ = (id) => document.getElementById(id);
 const viewport = $('viewport');
+const scoreboardPill = $('scoreboard-pill');
 const gamesYouEl = $('games-you');
 const gamesAiEl = $('games-ai');
 const ptsYouEl = $('pts-you');
 const ptsAiEl = $('pts-ai');
 const rallyCountEl = $('rally-count');
+const hudDiffLabel = $('hud-diff-label');
 const calloutBanner = $('callout-banner');
 const calloutMain = $('callout-main');
 const calloutSub = $('callout-sub');
@@ -34,11 +36,15 @@ const btnRecenter = $('btn-recenter');
 const btnMenu = $('btn-menu');
 const btnSaveLog = $('btn-save-log');
 const logCountEl = $('log-count');
-const remoteMenuEl = $('remote-menu');
-const menuKickerEl = $('menu-kicker');
-const menuTitleEl = $('menu-title');
-const menuStatusEl = $('menu-status');
-const remoteMenuListEl = $('remote-menu-list');
+const stageGripEl = $('stage-grip');
+const gripStatusEl = $('grip-status');
+const btnGripConfirm = $('btn-grip-confirm');
+const stageDiffEl = $('stage-difficulty');
+const diffCardsEl = $('diff-cards');
+const btnDiffStart = $('btn-diff-start');
+const stagePauseEl = $('stage-pause');
+const pauseStatusEl = $('pause-status');
+const pauseMenuListEl = $('pause-menu-list');
 const wsAlertBanner = $('ws-alert-banner');
 const wsAlertText = $('ws-alert-text');
 const wsAlertRetry = $('ws-alert-retry');
@@ -98,17 +104,17 @@ const DIFFICULTY = {
   casual: {
     aiSpeed: 4.4, aiReach: 1.24, aiReact: 0.24, aiErrorRate: 0.08,
     aiFlightMin: 1.55, aiFlightMax: 1.82, aiServeScale: 0.80, aiSpread: 2.75,
-    aiLobChance: 0.34, aiShortChance: 0.30, aiShortFlight: 1.52, aiPace: 0.54, label: '休闲',
+    aiLobChance: 0.34, aiShortChance: 0.30, aiShortFlight: 1.52, aiPace: 0.54, label: '简单',
   },
   pro: {
     aiSpeed: 6.5, aiReach: 1.56, aiReact: 0.11, aiErrorRate: 0.035,
     aiFlightMin: 1.02, aiFlightMax: 1.22, aiServeScale: 0.72, aiSpread: 3.45,
-    aiLobChance: 0.22, aiShortChance: 0.20, aiShortFlight: 1.24, aiPace: 0.78, label: '进阶',
+    aiLobChance: 0.22, aiShortChance: 0.20, aiShortFlight: 1.24, aiPace: 0.78, label: '中等',
   },
   ace: {
     aiSpeed: 8.9, aiReach: 1.94, aiReact: 0.02, aiErrorRate: 0.01,
     aiFlightMin: 0.76, aiFlightMax: 0.94, aiServeScale: 0.76, aiSpread: 3.82,
-    aiLobChance: 0.12, aiShortChance: 0.14, aiShortFlight: 1.06, aiPace: 0.96, label: '职业',
+    aiLobChance: 0.12, aiShortChance: 0.14, aiShortFlight: 1.06, aiPace: 0.96, label: '困难',
   },
 };
 
@@ -134,7 +140,7 @@ const opponent = new MatchPlayer({
 
 // Match & ball physics state
 const game = {
-  difficulty: 'casual',
+  difficulty: 'pro',
   // Score
   gamesYou: 0,
   gamesAi: 0,
@@ -477,41 +483,47 @@ function executePlayerStroke(stroke) {
     return;
   }
 
-  // Retroactive latency compensation: evaluate ball at the player's actual peak-swing timestamp!
-  const latSec = Math.min(0.16, (baseLog.latencyMs || 0) / 1000);
+  // Retroactive latency compensation (capped tightly so a ball already behind you can NEVER be pulled back!)
+  const latSec = Math.min(0.08, (baseLog.latencyMs || 0) / 1000);
   const ballZAtPeak = game.ballPos.z - game.ballVel.z * latSec;
   const ballXAtPeak = game.ballPos.x - game.ballVel.x * latSec;
-  // Calibrated to user's measured real contact center: dz = -2.05 m (short net / lob uses closer center)
-  const sweetDz = game.incomingType === 'high_lob' ? -0.85 : game.incomingType === 'short_net' ? -1.35 : -2.05;
+  const sweetDz = game.incomingType === 'high_lob' ? -0.85 : game.incomingType === 'short_net' ? -1.35 : -1.85;
   const dzCur = game.ballPos.z - player.z;
   const dzPeak = ballZAtPeak - player.z;
   const dz = Math.abs(dzPeak - sweetDz) < Math.abs(dzCur - sweetDz) ? dzPeak : dzCur;
   const dx = Math.min(Math.abs(game.ballPos.x - player.x), Math.abs(ballXAtPeak - player.x));
 
-  // FOREHAND TAKEBACK GUARD:
-  // When the ball is clearly on the RIGHT / forehand side (or overhead lob!) and a soft negative-Gx
-  // happens while coiling back, ignore it without locking cooldown so the real forehand/smash fires cleanly!
-  const ballOnForehandSide = game.predictedIntercept.x >= player.x - 0.15 && game.predictedIntercept.x > 0.35;
-  const lobArmLift = game.incomingType === 'high_lob' && game.ballPos.y > 1.85 && stroke.side === 'backhand' && stroke.peakGyro < 950;
-  if (lobArmLift || (stroke.side === 'backhand' && stroke.peakGyro < 780 && ballOnForehandSide && dz < -0.4)) {
-    matchLog.write('backswing_guard_ignored', { ...baseLog, dz: Number(dz.toFixed(2)), dx: Number(dx.toFixed(2)), lobArmLift });
+  // TAKEBACK / ARM-LIFT GUARD (both sides + overhead lob):
+  // Ignore moderate preparatory coil/lift while ball is still approaching in front,
+  // without locking cooldown so the real forward stroke fires cleanly!
+  const ballOnForehandSide = game.predictedIntercept.x >= player.x - 0.35;
+  const ballOnBackhandSide = game.predictedIntercept.x < player.x - 0.65;
+  const lobArmLift = game.incomingType === 'high_lob' && game.ballPos.y > 1.75 && stroke.side === 'backhand' && stroke.peakGyro < 980;
+  const forehandTakeback = stroke.side === 'backhand' && stroke.peakGyro < 880 && ballOnForehandSide && dz < -0.55;
+  const backhandTakeback = stroke.side === 'forehand' && stroke.peakGyro < 820 && ballOnBackhandSide && dz < -0.55;
+  if (lobArmLift || forehandTakeback || backhandTakeback) {
+    matchLog.write('backswing_guard_ignored', { ...baseLog, dz: Number(dz.toFixed(2)), dx: Number(dx.toFixed(2)), lobArmLift, forehandTakeback, backhandTakeback });
     classifier.state = 'idle';
     return;
   }
 
-  // Fair Switch-style hitting pocket: allows early net volley (-4.4m) through late baseline reach (+3.4m)
-  const inZone = (dz >= -4.4 && dz <= 3.4 && dx <= 3.6 && game.bouncesOnSide <= 1);
+  // Realistic hitting pocket:
+  // - Front limit: -3.1m (-3.3m on net volley) so lifting/coiling while ball is still far away never hits early
+  // - Behind-player limit: +0.75m (and hard-reject if ball is already > 1.05m behind you!)
+  const minFrontDz = (game.incomingType === 'short_net' || player.z < 8.4) ? -3.3 : -3.1;
+  const maxBehindDz = 0.75;
+  const inZone = (dzCur <= 1.05 && dz >= minFrontDz && dz <= maxBehindDz && dx <= 2.9 && game.bouncesOnSide <= 1);
   if (!inZone) {
     const missReason = game.bouncesOnSide > 1
       ? 'already_bounced_twice'
-      : dz < -4.4
+      : dz < minFrontDz
         ? 'too_early_dz'
-        : dz > 3.4
+        : (dz > maxBehindDz || dzCur > 1.05)
           ? 'too_late_dz'
           : 'too_far_dx';
     matchLog.write('swing_missed_zone', { ...baseLog, dz: Number(dz.toFixed(2)), dx: Number(dx.toFixed(2)), missReason });
-    // If swing was way early (likely a fast takeback while ball is still far away), do NOT lock out cooldown!
-    if (missReason === 'too_early_dz' && dz < -4.8) {
+    // If swing was early while ball is still far away (likely arm-lift / takeback), do NOT lock out cooldown!
+    if (missReason === 'too_early_dz' && dz < minFrontDz - 0.3) {
       classifier.state = 'idle';
       return;
     }
@@ -882,7 +894,7 @@ function stepMatch(dt) {
     opponent.setTarget(opponent.x * 0.42, -10.8);
 
     // Live preparation stance from StickS3 (if player coils early) OR natural ball-side anticipation
-    const inStrikeWindow = game.ballPos.z >= player.z - 4.2 && game.ballPos.z <= player.z + 3.0;
+    const inStrikeWindow = game.ballPos.z >= player.z - 3.1 && game.ballPos.z <= player.z + 0.75;
     if (classifier.prepSide !== 'ready') {
       player.setPrep(classifier.prepSide);
     } else if (game.ballPos.z > 1.8) {
@@ -942,24 +954,33 @@ function stepMatch(dt) {
   }
 }
 
-// ==================== REMOTE-CONTROLLABLE START / PAUSE MENU ====================
+// ==================== LIVING-ROOM 2-STEP WIZARD & PAUSE MENU ====================
 
 const DIFF_ORDER = ['casual', 'pro', 'ace'];
-let menuMode = 'start'; // 'start' | 'pause' | null
-let menuFocusIndex = 0;
+const PAUSE_ITEMS = [
+  { id: 'resume', label: '▶ 继续比赛' },
+  { id: 'grip', label: '🎯 重新调握姿 / 换难度' },
+  { id: 'restart', label: '↺ 重新开局' },
+  { id: 'lobby', label: '← 返回游戏大厅' },
+];
+
+let menuMode = 'grip'; // 'grip' | 'difficulty' | 'pause' | null
+let pauseFocusIndex = 0;
 let lastKnownDevices = [];
 let lastBridgeStatus = 'connecting';
 let lastBridgeLabel = '正在连接本机 VoiceStick…';
 
-function setDifficulty(nextDiff, announce = true) {
+function setDifficulty(nextDiff, announce = false) {
   if (!DIFFICULTY[nextDiff]) return;
   game.difficulty = nextDiff;
-  document.querySelectorAll('.diff-btn').forEach((b) => {
-    b.classList.toggle('active', b.dataset.diff === nextDiff);
-  });
+  if (hudDiffLabel) hudDiffLabel.textContent = DIFFICULTY[nextDiff].label;
+  if (diffCardsEl) {
+    diffCardsEl.querySelectorAll('.diff-card').forEach((card) => {
+      card.classList.toggle('focused', card.dataset.diff === nextDiff);
+    });
+  }
   matchLog.write('difficulty_changed', { difficulty: game.difficulty });
   if (announce) showCallout(`难度：${DIFFICULTY[game.difficulty].label}`, '', 900);
-  renderRemoteMenu();
 }
 
 function resetMatchScores() {
@@ -982,123 +1003,123 @@ function exitToLobby() {
   window.location.href = '../';
 }
 
-function buildMenuItems() {
-  const diffLabel = DIFFICULTY[game.difficulty]?.label || '休闲';
-  if (menuMode === 'pause') {
-    return [
-      { id: 'resume', label: '▶ 继续比赛', val: '' },
-      { id: 'difficulty', label: '⚡ 切换对手难度', val: `${diffLabel} ▸` },
-      { id: 'recenter', label: '🎯 回正球拍零点', val: '' },
-      { id: 'restart', label: '↺ 重新开局', val: '' },
-      { id: 'lobby', label: '← 返回游戏大厅', val: '' },
-    ];
-  }
-  return [
-    { id: 'start', label: '▶ 开始比赛', val: '' },
-    { id: 'difficulty', label: '⚡ 选择对手难度', val: `${diffLabel} ▸` },
-    ...(game.streamingLive ? [{ id: 'recenter', label: '🎯 回正球拍零点', val: '' }] : []),
-    { id: 'lobby', label: '← 返回游戏大厅', val: '' },
-  ];
-}
-
 function updateMenuStatusBanner() {
-  if (!menuStatusEl) return;
   const browser = detectBrowserSupport();
+  let cls = 'wizard-status';
+  let text = lastBridgeLabel || '未连接设备 · 也可直接按空格键试玩';
+
   if (!browser.supported) {
-    menuStatusEl.className = 'remote-menu-status warn';
-    menuStatusEl.textContent = `当前浏览器（${browser.name}）拦截本机连接，建议用 Chrome 或 Edge 打开（也可先用键盘试玩）`;
-    return;
-  }
-  if (lastBridgeStatus === 'auth_required') {
-    menuStatusEl.className = 'remote-menu-status warn';
-    menuStatusEl.textContent = '请在电脑弹出的 VoiceStick 授权窗口中点击「允许」…';
-    return;
-  }
-  if (lastBridgeStatus === 'auth_denied') {
-    menuStatusEl.className = 'remote-menu-status warn';
-    menuStatusEl.textContent = '已拒绝授权，请刷新重新授权或用键盘试玩';
-    return;
-  }
-  if (game.streamingLive && game.boundDeviceName) {
-    menuStatusEl.className = 'remote-menu-status live';
-    menuStatusEl.textContent = `● ${game.boundDeviceName} 已绑定 · 倾斜手腕选择，按主键确认`;
+    cls = 'wizard-status warn';
+    text = `当前浏览器（${browser.name}）拦截本机连接，建议用 Chrome 或 Edge 打开`;
+  } else if (lastBridgeStatus === 'auth_required') {
+    cls = 'wizard-status warn';
+    text = '请在电脑弹出的 VoiceStick 授权窗口中点击「允许」…';
+  } else if (lastBridgeStatus === 'auth_denied') {
+    cls = 'wizard-status warn';
+    text = '已拒绝授权，请刷新重新授权或用键盘试玩';
+  } else if (game.streamingLive && game.boundDeviceName) {
+    cls = 'wizard-status live';
+    text = menuMode === 'grip'
+      ? `● ${game.boundDeviceName} 已连接 · 转动手腕核对球拍朝向，确认后按语音键`
+      : `● ${game.boundDeviceName} 已就绪 · 左右挥手切换，按语音键确认`;
   } else if (lastKnownDevices.length > 0) {
-    menuStatusEl.className = 'remote-menu-status warn';
-    menuStatusEl.textContent = `检测到 ${lastKnownDevices.length} 台 6 轴设备 · 轻挥一次绑定为球拍，或点「开始比赛」`;
-  } else {
-    menuStatusEl.className = 'remote-menu-status';
-    menuStatusEl.textContent = lastBridgeLabel || '未连接设备 · 可按空格键直接键盘试玩';
+    cls = 'wizard-status warn';
+    text = `检测到 ${lastKnownDevices.length} 台 6 轴设备 · 轻挥一次绑定球拍`;
+  }
+
+  if (gripStatusEl) {
+    gripStatusEl.className = cls;
+    gripStatusEl.textContent = text;
+  }
+  if (pauseStatusEl) {
+    pauseStatusEl.className = cls;
+    pauseStatusEl.textContent = text;
   }
 }
 
-function renderRemoteMenu() {
-  if (!remoteMenuEl || !remoteMenuListEl) return;
-  remoteMenuEl.hidden = menuMode === null;
-  if (menuMode === null) return;
-
-  menuKickerEl.textContent = menuMode === 'pause' ? 'MATCH PAUSED' : 'VOICESTICK TENNIS';
-  menuTitleEl.textContent = menuMode === 'pause' ? '比赛已暂停' : '阳光海滨网球公开赛';
-  updateMenuStatusBanner();
-
-  const items = buildMenuItems();
-  menuFocusIndex = ((menuFocusIndex % items.length) + items.length) % items.length;
-  remoteMenuListEl.innerHTML = '';
-  items.forEach((item, idx) => {
+function renderPauseMenu() {
+  if (!pauseMenuListEl) return;
+  pauseFocusIndex = ((pauseFocusIndex % PAUSE_ITEMS.length) + PAUSE_ITEMS.length) % PAUSE_ITEMS.length;
+  pauseMenuListEl.innerHTML = '';
+  PAUSE_ITEMS.forEach((item, idx) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `remote-menu-item${idx === menuFocusIndex ? ' focused' : ''}`;
-    btn.innerHTML = `<span>${item.label}</span>${item.val ? `<span class="item-val">${item.val}</span>` : ''}`;
+    btn.className = `pause-menu-item${idx === pauseFocusIndex ? ' focused' : ''}`;
+    btn.textContent = item.label;
     btn.addEventListener('mouseenter', () => {
-      menuFocusIndex = idx;
-      remoteMenuListEl.querySelectorAll('.remote-menu-item').forEach((el, i) => {
+      pauseFocusIndex = idx;
+      pauseMenuListEl.querySelectorAll('.pause-menu-item').forEach((el, i) => {
         el.classList.toggle('focused', i === idx);
       });
     });
     btn.addEventListener('click', () => {
-      menuFocusIndex = idx;
-      activateMenuItem(item.id);
+      pauseFocusIndex = idx;
+      activatePauseItem(item.id);
     });
-    remoteMenuListEl.appendChild(btn);
+    pauseMenuListEl.appendChild(btn);
   });
+}
+
+function renderRemoteMenu() {
+  if (stageGripEl) stageGripEl.hidden = menuMode !== 'grip';
+  if (stageDiffEl) stageDiffEl.hidden = menuMode !== 'difficulty';
+  if (stagePauseEl) stagePauseEl.hidden = menuMode !== 'pause';
+
+  const inPreMatchWizard = menuMode === 'grip' || menuMode === 'difficulty';
+  if (scoreboardPill) scoreboardPill.hidden = inPreMatchWizard;
+  if (actionPrompt) actionPrompt.hidden = menuMode !== null;
+
+  if (menuMode === 'grip') {
+    player.setPosition(0, 11.4);
+    player.setPrep('ready');
+  } else if (menuMode === 'difficulty') {
+    setDifficulty(game.difficulty, false);
+  } else if (menuMode === 'pause') {
+    renderPauseMenu();
+  }
+  updateMenuStatusBanner();
 }
 
 function openMenu(mode) {
   menuMode = mode;
-  menuFocusIndex = 0;
-  remoteNav.setEnabled(true);
+  if (mode === 'pause') pauseFocusIndex = 0;
+  waveNav.reset();
   renderRemoteMenu();
 }
 
 function closeMenu() {
-  // If user starts match with mouse and exactly 1 unbound 6-axis device exists, auto-bind it!
   if (!game.boundDeviceId && lastKnownDevices.length === 1) {
     bridge.assignDevice(lastKnownDevices[0].id, 'racket');
   }
   menuMode = null;
-  remoteNav.setEnabled(false);
+  waveNav.reset();
   renderRemoteMenu();
 }
 
-function activateMenuItem(id) {
+function confirmGripAndProceed() {
+  sfx.ensure();
+  poseTracker.recenter();
+  if (!game.boundDeviceId && lastKnownDevices.length === 1) {
+    bridge.assignDevice(lastKnownDevices[0].id, 'racket');
+  }
+  openMenu('difficulty');
+}
+
+function startMatchWithDifficulty() {
+  sfx.ensure();
+  poseTracker.recenterYaw();
+  resetMatchScores();
+  closeMenu();
+}
+
+function activatePauseItem(id) {
   sfx.ensure();
   switch (id) {
-    case 'start':
-      resetMatchScores();
-      closeMenu();
-      break;
     case 'resume':
       closeMenu();
       break;
-    case 'difficulty': {
-      const idx = DIFF_ORDER.indexOf(game.difficulty);
-      const next = DIFF_ORDER[(idx + 1) % DIFF_ORDER.length];
-      setDifficulty(next, false);
-      break;
-    }
-    case 'recenter':
-      poseTracker.recenter();
-      showCallout('已回正', '握姿零点已重置', 800);
-      if (menuMode === 'pause') closeMenu();
+    case 'grip':
+      openMenu('grip');
       break;
     case 'restart':
       resetMatchScores();
@@ -1110,28 +1131,87 @@ function activateMenuItem(id) {
   }
 }
 
-const remoteNav = new RemoteMenuController({
-  onStep(delta) {
-    if (menuMode === null) return;
-    const items = buildMenuItems();
-    menuFocusIndex = (menuFocusIndex + delta + items.length) % items.length;
-    renderRemoteMenu();
+// Left/Right Wave Navigator for Difficulty & Pause menus (zero bounce-back!)
+// In StickS3 racket frame (gx = sample.gyro[1]):
+//   Wave LEFT  -> gx > +190 deg/s  -> step -1 (左移：困难 -> 中等 -> 简单)
+//   Wave RIGHT -> gx < -190 deg/s  -> step +1 (右移：简单 -> 中等 -> 困难)
+const waveNav = {
+  armed: true,
+  quietSinceMs: 0,
+  lastStepMs: 0,
+  lastButtonMs: 0,
+  reset() {
+    this.armed = true;
+    this.quietSinceMs = 0;
+    this.lastStepMs = performance.now();
   },
-  onConfirm() {
-    if (menuMode === null) return;
-    const items = buildMenuItems();
-    const focused = items[menuFocusIndex];
-    if (focused) activateMenuItem(focused.id);
+  pushSample(sample) {
+    if (menuMode !== 'difficulty' && menuMode !== 'pause') return;
+    const now = performance.now();
+    const gx = sample.gyro[1]; // horizontal sweep axis matching tennis forehand (+)/backhand (-)
+    const absGx = Math.abs(gx);
+
+    if (!this.armed) {
+      if (absGx < 75) {
+        if (!this.quietSinceMs) this.quietSinceMs = now;
+        if (now - this.quietSinceMs >= 80 && now - this.lastStepMs >= 460) {
+          this.armed = true;
+        }
+      } else {
+        this.quietSinceMs = 0;
+      }
+      return;
+    }
+
+    if (now - this.lastStepMs < 460) return;
+
+    let delta = 0;
+    if (gx >= 190) {
+      delta = -1; // waved LEFT
+    } else if (gx <= -190) {
+      delta = 1; // waved RIGHT
+    }
+    if (!delta) return;
+
+    this.armed = false;
+    this.quietSinceMs = 0;
+    this.lastStepMs = now;
+    stepMenuByDelta(delta);
   },
-  onBack() {
-    if (menuMode === 'pause') {
-      closeMenu();
-    } else if (menuMode === 'start') {
-      exitToLobby();
+  pushButton(button) {
+    const now = performance.now();
+    if (now - this.lastButtonMs < 260) return;
+    this.lastButtonMs = now;
+
+    if (menuMode === 'grip') {
+      if (button === 'primary') confirmGripAndProceed();
+      else if (button === 'secondary') exitToLobby();
+    } else if (menuMode === 'difficulty') {
+      if (button === 'primary') startMatchWithDifficulty();
+      else if (button === 'secondary') openMenu('grip');
+    } else if (menuMode === 'pause') {
+      if (button === 'primary') {
+        const item = PAUSE_ITEMS[pauseFocusIndex];
+        if (item) activatePauseItem(item.id);
+      } else if (button === 'secondary') {
+        closeMenu();
+      }
     }
   },
-});
-remoteNav.setEnabled(true);
+};
+
+function stepMenuByDelta(delta) {
+  if (menuMode === 'difficulty') {
+    const curIdx = DIFF_ORDER.indexOf(game.difficulty);
+    const nextIdx = Math.max(0, Math.min(DIFF_ORDER.length - 1, curIdx + delta));
+    if (nextIdx !== curIdx) {
+      setDifficulty(DIFF_ORDER[nextIdx], false);
+    }
+  } else if (menuMode === 'pause') {
+    pauseFocusIndex = (pauseFocusIndex + delta + PAUSE_ITEMS.length) % PAUSE_ITEMS.length;
+    renderPauseMenu();
+  }
+}
 
 // ==================== WEBSOCKET STICK S3 BRIDGE ====================
 
@@ -1237,6 +1317,11 @@ const bridge = new MotionBridgeClient({
     const live = Boolean(racketId && streamingSet.has(racketId));
     const dev = lastKnownDevices.find((d) => d.id === racketId);
 
+    // Auto-bind sole 6-axis device on entry so the Grip Check protagonist mirrors your hand immediately!
+    if (!racketId && lastKnownDevices.length === 1) {
+      bridge.assignDevice(lastKnownDevices[0].id, 'racket');
+    }
+
     const wasLive = game.streamingLive;
     game.boundDeviceId = racketId;
     game.boundDeviceName = dev ? dev.name : null;
@@ -1247,11 +1332,11 @@ const bridge = new MotionBridgeClient({
     if (live && dev) {
       sensorStatus.textContent = `${dev.name} · ${game.hz || 95} Hz`;
       if (game.phase === 'serve_ready' && game.server === 'you') {
-        promptText.textContent = '已绑定球拍 · 按正面语音键抛球，再挥拍发球！';
+        promptText.textContent = '已绑定球拍 · 按语音键抛球，再挥拍发球！';
       }
     } else if (lastKnownDevices.length) {
       sensorStatus.textContent = '轻挥 StickS3 绑定球拍';
-      promptText.textContent = '拿稳 StickS3 轻挥一次绑定为球拍（或直接按空格键试玩）';
+      promptText.textContent = '拿稳 StickS3 轻挥一次绑定为球拍';
     } else {
       sensorStatus.textContent = '键盘试玩模式';
     }
@@ -1275,7 +1360,7 @@ const bridge = new MotionBridgeClient({
 
     poseTracker.update(sample);
     if (menuMode !== null) {
-      remoteNav.pushSample(sample);
+      waveNav.pushSample(sample);
       return;
     }
 
@@ -1296,7 +1381,7 @@ const bridge = new MotionBridgeClient({
     if (game.boundDeviceId && deviceId.toUpperCase() !== game.boundDeviceId.toUpperCase()) return;
 
     if (menuMode !== null) {
-      remoteNav.pushButton({ button, action });
+      waveNav.pushButton(button);
       return;
     }
 
@@ -1325,10 +1410,18 @@ const bridge = new MotionBridgeClient({
 
 // ==================== CONTROLS & KEYBOARD FALLBACK ====================
 
-$('diff-group').addEventListener('click', (e) => {
-  const btn = e.target.closest('.diff-btn');
-  if (!btn) return;
-  setDifficulty(btn.dataset.diff, true);
+btnGripConfirm?.addEventListener('click', () => {
+  confirmGripAndProceed();
+});
+
+diffCardsEl?.addEventListener('click', (e) => {
+  const card = e.target.closest('.diff-card');
+  if (!card) return;
+  setDifficulty(card.dataset.diff, false);
+});
+
+btnDiffStart?.addEventListener('click', () => {
+  startMatchWithDifficulty();
 });
 
 btnMute.addEventListener('click', () => {
@@ -1343,7 +1436,9 @@ btnRecenter.addEventListener('click', () => {
 
 btnMenu?.addEventListener('click', () => {
   if (menuMode === null) openMenu('pause');
-  else closeMenu();
+  else if (menuMode === 'pause') closeMenu();
+  else if (menuMode === 'difficulty') openMenu('grip');
+  else exitToLobby();
 });
 
 btnSaveLog?.addEventListener('click', () => {
@@ -1376,24 +1471,18 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   sfx.ensure();
   if (menuMode !== null) {
-    if (e.code === 'ArrowDown' || e.code === 'ArrowRight') {
+    if (e.code === 'ArrowRight' || e.code === 'ArrowDown') {
       e.preventDefault();
-      const items = buildMenuItems();
-      menuFocusIndex = (menuFocusIndex + 1) % items.length;
-      renderRemoteMenu();
-    } else if (e.code === 'ArrowUp' || e.code === 'ArrowLeft') {
+      stepMenuByDelta(1);
+    } else if (e.code === 'ArrowLeft' || e.code === 'ArrowUp') {
       e.preventDefault();
-      const items = buildMenuItems();
-      menuFocusIndex = (menuFocusIndex - 1 + items.length) % items.length;
-      renderRemoteMenu();
+      stepMenuByDelta(-1);
     } else if (e.code === 'Enter' || e.code === 'Space') {
       e.preventDefault();
-      const items = buildMenuItems();
-      if (items[menuFocusIndex]) activateMenuItem(items[menuFocusIndex].id);
+      waveNav.pushButton('primary');
     } else if (e.code === 'Escape') {
       e.preventDefault();
-      if (menuMode === 'pause') closeMenu();
-      else exitToLobby();
+      waveNav.pushButton('secondary');
     }
     return;
   }
@@ -1437,8 +1526,9 @@ function animate(now) {
     stepMatch(dt);
   }
 
-  // Update both full-body IK athletes
-  player.update(dt, game.streamingLive ? poseTracker.orientation : null);
+  // Update both full-body IK athletes (stronger 1:1 live wrist tracking during Grip Check!)
+  const inGripCheck = menuMode === 'grip';
+  player.update(dt, game.streamingLive ? poseTracker.orientation : null, inGripCheck ? 0.86 : 0.38);
   opponent.update(dt, null);
 
   // Sync ball & shadow meshes
@@ -1447,11 +1537,16 @@ function animate(now) {
   const shadowScale = Math.max(0.45, 1.0 - game.ballPos.y * 0.12);
   stadium.ballShadow.scale.set(shadowScale, shadowScale, 1);
 
-  stadium.updateCameraGoal(player.x, player.z, game.ballPos, game.phase === 'rally');
+  if (inGripCheck) {
+    stadium.updateGripCameraGoal(player.x, player.z);
+  } else {
+    stadium.updateCameraGoal(player.x, player.z, game.ballPos, game.phase === 'rally');
+  }
   stadium.render(dt);
 }
 
-// Boot Match!
+// Boot Match Wizard (Step 1: Close-Up Grip Check -> Step 2: Difficulty -> Live Match!)
+setDifficulty('pro', false);
 updateScoreboard();
 setupNextPoint();
 renderRemoteMenu();

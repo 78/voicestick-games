@@ -17,9 +17,9 @@
 <body>
   <div id="viewport"></div>
 
-  <!-- Top-Left: Broadcast Scoreboard -->
+  <!-- Top-Left: Large Living-Room Broadcast Scoreboard -->
   <header class="hud-top">
-    <div class="scoreboard-pill">
+    <div class="scoreboard-pill" id="scoreboard-pill">
       <div class="score-games">
         <span class="team you">YOU</span>
         <strong id="games-you">0</strong>
@@ -34,18 +34,16 @@
         <strong id="pts-ai">0</strong>
       </div>
       <div class="score-divider"></div>
-      <div class="score-set" id="set-label">SET 1 · 连拍 <span id="rally-count">0</span></div>
+      <div class="score-set" id="set-label">
+        <span class="diff-pill-tag" id="hud-diff-label">中等</span>
+        · 连拍 <span id="rally-count">0</span>
+      </div>
     </div>
 
     <div class="top-right-controls">
-      <div class="diff-group" id="diff-group" title="对手难度">
-        <button class="diff-btn active" data-diff="casual">休闲</button>
-        <button class="diff-btn" data-diff="pro">进阶</button>
-        <button class="diff-btn" data-diff="ace">职业</button>
-      </div>
       <button class="pill-btn" id="btn-mute" title="开关音效">🔊</button>
       <button class="pill-btn" id="btn-recenter" title="回正球拍 (R)">回正</button>
-      <button class="pill-btn" id="btn-menu" title="菜单 / 暂停 (副键 / Esc)">☰ 菜单</button>
+      <button class="pill-btn" id="btn-menu" title="菜单 / 返回 (侧键 / Esc)">☰ 菜单</button>
       <button class="pill-btn" id="btn-save-log" title="保存本局诊断日志到本机" hidden>📋 日志 (<span id="log-count">0</span>)</button>
     </div>
   </header>
@@ -57,21 +55,93 @@
     <button class="ws-alert-btn" id="ws-alert-retry" type="button">立即重连</button>
   </div>
 
-  <!-- Remote-Controllable Start / Pause Menu Overlay -->
-  <div class="remote-menu-backdrop" id="remote-menu">
-    <div class="remote-menu-card">
-      <div class="remote-menu-kicker" id="menu-kicker">VOICESTICK TENNIS</div>
-      <h1 class="remote-menu-title" id="menu-title">阳光海滨网球公开赛</h1>
-      <div class="remote-menu-status" id="menu-status">正在连接本机 VoiceStick… 轻挥球拍绑定，或直接开始试玩</div>
+  <!-- Step 1: Close-Up Grip Check Overlay (Left side open to show 3D protagonist holding racket!) -->
+  <div class="wizard-overlay grip-stage" id="stage-grip">
+    <div class="grip-card">
+      <div class="wizard-kicker">STEP 1 / 2 · 握拍准备</div>
+      <h1 class="wizard-title">找准握拍姿势</h1>
 
-      <div class="remote-menu-list" id="remote-menu-list"></div>
+      <div class="grip-guide">
+        <div class="grip-guide-row">
+          <span class="grip-num">1</span>
+          <div><strong>右手握住 VoiceStick</strong>，大拇指轻放正面<strong>语音键</strong>上</div>
+        </div>
+        <div class="grip-guide-row">
+          <span class="grip-num">2</span>
+          <div><strong>屏幕朝向 = 球拍正手面</strong>，转动手腕看左侧主角球拍是否一致</div>
+        </div>
+      </div>
 
-      <div class="remote-menu-hint">
-        <span>🕹 倾斜手腕切选项</span>
+      <div class="wizard-status" id="grip-status">正在连接本机 VoiceStick…</div>
+
+      <button class="wizard-primary-btn focused" id="btn-grip-confirm" type="button">
+        <span>已握好 · 按语音键继续</span>
+        <span class="btn-arrow">→</span>
+      </button>
+
+      <div class="wizard-foot-hint">
+        <span>按<strong>语音键</strong>校准并继续</span>
         <span>·</span>
-        <span>主键确认</span>
+        <span>按<strong>侧键</strong>返回游戏大厅</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 2: Living-Room Big-Font 3-Tier Difficulty Picker -->
+  <div class="wizard-overlay diff-stage" id="stage-difficulty" hidden>
+    <div class="diff-panel">
+      <div class="wizard-kicker">STEP 2 / 2 · 选择对手难度</div>
+      <h1 class="wizard-title">左右挥手选择难度</h1>
+
+      <div class="diff-cards" id="diff-cards">
+        <button class="diff-card" data-diff="casual" type="button">
+          <div class="diff-card-badge">EASY</div>
+          <div class="diff-card-name">简单</div>
+          <div class="diff-card-desc">节奏轻松 · 适合热身与熟悉挥拍</div>
+        </button>
+        <button class="diff-card focused" data-diff="pro" type="button">
+          <div class="diff-card-badge">NORMAL · 推荐</div>
+          <div class="diff-card-name">中等</div>
+          <div class="diff-card-desc">真实对抗 · 攻防节奏畅快均衡</div>
+        </button>
+        <button class="diff-card" data-diff="ace" type="button">
+          <div class="diff-card-badge">HARD</div>
+          <div class="diff-card-name">困难</div>
+          <div class="diff-card-desc">职业水准 · 极速大角度回球挑战</div>
+        </button>
+      </div>
+
+      <div class="diff-action-bar">
+        <div class="diff-gesture-cue">◀ 向左挥手 · 向右挥手 ▶ 切换难度</div>
+        <button class="wizard-primary-btn focused" id="btn-diff-start" type="button">
+          <span>按语音键开始比赛</span>
+          <span class="btn-arrow">▶</span>
+        </button>
+      </div>
+
+      <div class="wizard-foot-hint">
+        <span>按<strong>语音键</strong>立即开打</span>
         <span>·</span>
-        <span>副键暂停/返回</span>
+        <span>按<strong>侧键</strong>返回调整握拍</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Menu Overlay (Triggered in-game by Side Button / Esc) -->
+  <div class="wizard-overlay pause-stage" id="stage-pause" hidden>
+    <div class="pause-card">
+      <div class="wizard-kicker">MATCH PAUSED</div>
+      <h1 class="wizard-title">比赛已暂停</h1>
+      <div class="wizard-status" id="pause-status">侧键可随时暂停或返回</div>
+
+      <div class="pause-menu-list" id="pause-menu-list"></div>
+
+      <div class="wizard-foot-hint">
+        <span>◀ 左右挥手选选项</span>
+        <span>·</span>
+        <span><strong>语音键</strong>确认</span>
+        <span>·</span>
+        <span><strong>侧键</strong>继续比赛</span>
       </div>
     </div>
   </div>
@@ -84,7 +154,7 @@
 
   <!-- Bottom-Center Live Action Prompt -->
   <div class="action-prompt" id="action-prompt">
-    <span id="prompt-text">正在连接 VoiceStick… 挥动球拍绑定，或按空格键直接试玩</span>
+    <span id="prompt-text">正在连接 VoiceStick…</span>
   </div>
 
   <!-- Bottom-Right Racket Telemetry Widget -->
@@ -105,9 +175,9 @@
     </div>
   </aside>
 
-  <!-- Bottom-Left Subtle Keyboard Help + Tucked Developer Studio Entry -->
+  <!-- Bottom-Left Keyboard Trial Hint (auto-hidden when 6-axis VoiceStick is connected!) -->
   <div class="kb-hint" id="kb-hint" hidden>
-    键盘：空格 发球/正手 · F 反手 · Q 上旋 · E 切削 · R 扣杀 · Esc 菜单
+    无设备键盘试玩：空格 发球/正手 · F 反手 · Q 上旋 · E 切削 · R 扣杀 · Esc 菜单
   </div>
   <a class="dev-corner-link" href="./studio.html" title="开发者动作校准与采集工作室">⚙ Dev</a>
 
