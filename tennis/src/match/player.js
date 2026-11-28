@@ -324,47 +324,43 @@ export class MatchPlayer {
       composed.lHand[1] += breath;
     }
 
-    // 4. Full-body live arm + torso + racket IK mirroring from real 6-axis VoiceStick!
-    // When you point right/left/up/down, the protagonist actually reaches their arm out and turns their torso.
+    // 4. Live arm + torso follow + exact 1:1 sensor quaternion on the racket (matches proven character.js applyLiveIMUOrientation!)
     const liveFollow = !this.isOpponent && liveIMUQuat && (this.animState === 'ready' || this.animState === 'prep_fh' || this.animState === 'prep_bh');
     if (liveFollow) {
       const tip = new THREE.Vector3(0, 1, 0).applyQuaternion(liveIMUQuat).normalize();
-      const face = new THREE.Vector3(0, 0, 1).applyQuaternion(liveIMUQuat).normalize();
       const reach = Math.max(0.35, Math.min(1.0, liveBlend));
 
-      // Reach right arm naturally toward where the racket points AND lift high overhead when raising arm!
-      // Combine racket pitch/upward angle (tip.y + slight overhead cock tip.z) with real vertical acceleration liftOffset.
-      const tiltRaise = Math.max(-0.30, (tip.y - 0.52) * 0.58) + Math.max(0, tip.z) * 0.36;
-      const rawHandY = 1.02 + tiltRaise + liveLiftOffset * 0.95;
-      const handX = lerp(composed.rHand[0], Math.max(-0.34, Math.min(0.64, 0.20 + tip.x * 0.48)), reach);
-      const handY = lerp(composed.rHand[1], Math.max(0.72, Math.min(1.88, rawHandY)), reach);
-      const handZ = lerp(composed.rHand[2], Math.max(-0.56, Math.min(0.24, -0.34 + tip.z * 0.28 + Math.abs(tip.x) * 0.14)), reach);
+      // Keep hand cleanly on the natural right-to-center side unless player explicitly tilts far left
+      const sideReach = Math.max(-0.55, Math.min(0.85, tip.x));
+      const tiltRaise = Math.max(-0.28, (tip.y - 0.55) * 0.45) + Math.max(0, tip.z) * 0.26;
+      const handX = lerp(composed.rHand[0], 0.22 + sideReach * 0.44, reach);
+      const handY = lerp(composed.rHand[1], Math.max(0.76, Math.min(1.82, 1.04 + tiltRaise + liveLiftOffset * 0.85)), reach);
+      const handZ = lerp(composed.rHand[2], Math.max(-0.52, Math.min(0.16, -0.36 + tip.z * 0.22 + Math.abs(sideReach) * 0.10)), reach);
       composed.rHand = [handX, handY, handZ];
 
-      // Rotate upper torso smoothly to match the reaching arm (realistic athletic shoulder turn!)
-      composed.torsoYaw = lerp(composed.torsoYaw, Math.max(-0.75, Math.min(0.75, -tip.x * 0.65)), reach * 0.75);
+      composed.torsoYaw = lerp(composed.torsoYaw, Math.max(-0.55, Math.min(0.55, -sideReach * 0.48)), reach * 0.75);
 
-      // Lift elbow pole smoothly above shoulder when hand rises high overhead so arm extends cleanly upward!
-      const highFactor = Math.max(0, Math.min(1, (handY - 1.25) / 0.55));
+      const highFactor = Math.max(0, Math.min(1, (handY - 1.28) / 0.50));
       composed.rElbowPole = [
-        lerp(composed.rElbowPole[0], 0.68 + tip.x * 0.22, reach),
-        lerp(composed.rElbowPole[1], -0.55 + highFactor * 1.15, reach),
-        lerp(composed.rElbowPole[2], 0.42 + Math.max(0, tip.z) * 0.25 - highFactor * 0.18, reach),
+        lerp(composed.rElbowPole[0], 0.68 + Math.max(0, sideReach) * 0.18, reach),
+        lerp(composed.rElbowPole[1], -0.56 + highFactor * 1.08, reach),
+        lerp(composed.rElbowPole[2], 0.44 - highFactor * 0.18, reach),
       ];
       composed.lHand = [
-        lerp(composed.lHand[0], -0.22 - tip.x * 0.20, reach * 0.8),
-        lerp(composed.lHand[1], 1.06 + Math.max(0, tip.y - 0.5) * 0.14, reach * 0.8),
-        lerp(composed.lHand[2], -0.36 + Math.abs(tip.x) * 0.18, reach * 0.8),
+        lerp(composed.lHand[0], -0.24 - sideReach * 0.14, reach * 0.75),
+        lerp(composed.lHand[1], 1.06 + highFactor * 0.12, reach * 0.75),
+        lerp(composed.lHand[2], -0.34, reach * 0.75),
       ];
-
-      // Drive racket shaft & face directly through avatar IK (no detached wrist!)
-      composed.racketDir = lerp3(composed.racketDir, [tip.x, tip.y, tip.z], reach);
-      composed.racketNormal = lerp3(composed.racketNormal, [face.x, face.y, face.z], reach);
     }
 
     const activeRate = liveFollow ? Math.max(blendRate, 18) : blendRate;
     this.currentPose = blendPose(this.currentPose, composed, 1 - Math.exp(-dt * activeRate));
     this.avatar.applyPose(this.currentPose);
+
+    // Apply the exact 1:1 sensor quaternion directly to the racket (zero reconstruction flip/distortion!)
+    if (liveFollow) {
+      this.avatar.racket.quaternion.slerp(liveIMUQuat, liveBlend);
+    }
 
     // Swing arc ribbon on racket tip during active swing!
     if (this.animState === 'swing' && this.swingTimer < this.swingDuration * 0.72) {

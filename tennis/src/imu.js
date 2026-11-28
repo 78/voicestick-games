@@ -49,8 +49,8 @@ export class RacketPoseTracker {
   reset() {
     this.orientation = new THREE.Quaternion();
     this.prevTimeMs = null;
-    // Always anchor to true physical world-up (+Y in racket frame when StickS3 stands upright).
-    // Never capture a crooked hand angle as gravity reference!
+    this.hasInitializedGravity = false;
+    // True world-up (+Y) in racket frame when StickS3 stands upright (USB-C down).
     this.refGravity = new THREE.Vector3(0, 1, 0);
     this.gyroBias.set(0, 0, 0);
     this.quietTime = 0;
@@ -59,22 +59,34 @@ export class RacketPoseTracker {
   }
 
   /**
-   * Pure recenter: snaps horizontal yaw back to facing forward and aligns pitch/roll cleanly to true gravity.
+   * Explicit user recenter (like Switch Sports / VR 3DoF recenter):
+   * Zeroes horizontal yaw to current facing while keeping physical gravity roll/pitch intact!
    */
   recenter() {
     this.calibrated = true;
-    this.reset();
+    this.recenterYaw();
+    this.liftVel = 0;
+    this.liftOffset = 0;
   }
 
   /**
-   * Snaps only horizontal yaw drift back to facing the user (+Z) while preserving real gravity tilt.
+   * Removes accumulated horizontal yaw offset around world +Y without distorting roll/pitch.
    */
   recenterYaw() {
     const front = new THREE.Vector3(0, 0, 1).applyQuaternion(this.orientation);
-    if (Math.hypot(front.x, front.z) > 0.2) {
+    const horiz = Math.hypot(front.x, front.z);
+    if (horiz > 0.2) {
       const yawErr = Math.atan2(front.x, front.z);
       const fix = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yawErr);
       this.orientation.premultiply(fix).normalize();
+    } else {
+      // If screen is pointing straight up/down, align using racket shaft horizontal projection
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.orientation);
+      if (Math.hypot(up.x, up.z) > 0.2) {
+        const yawErr = Math.atan2(up.x, -up.z);
+        const fix = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yawErr);
+        this.orientation.premultiply(fix).normalize();
+      }
     }
     this.liftVel = 0;
     this.liftOffset = 0;
@@ -86,8 +98,14 @@ export class RacketPoseTracker {
 
     const gLen = accel.length();
     const gSpeed = gyroRaw.length();
-    // Estimate gyro bias whenever genuinely still (< 2.5 deg/s)
-    const atRest = Math.abs(gLen - 1) < 0.06 && gSpeed < 2.5;
+    const atRest = Math.abs(gLen - 1) < 0.05 && gSpeed < 2.0;
+
+    // On very first quiet sample after boot, snap pitch/roll straight to real gravity immediately!
+    if (!this.hasInitializedGravity && gLen > 0.6) {
+      const measured = accel.clone().divideScalar(gLen);
+      this.orientation.setFromUnitVectors(measured, this.refGravity);
+      this.hasInitializedGravity = true;
+    }
 
     let elapsed = null;
     if (this.prevTimeMs !== null) {
@@ -102,19 +120,29 @@ export class RacketPoseTracker {
     }
 
     const dt = elapsed / 1000;
+
+    // Zero-velocity gyro bias calibration (ZUPT): keeps stationary yaw rock-steady with zero drift!
     this.quietTime = atRest ? this.quietTime + dt : 0;
-    if (this.quietTime > 0.35) {
-      const alpha = Math.min(1, dt / 1.5);
+    if (this.quietTime > 0.3) {
+      const alpha = Math.min(1, dt / 1.0);
       this.gyroBias.lerp(gyroRaw, alpha);
     }
 
-    const omega = gyroRaw.clone().sub(this.gyroBias).multiplyScalar(Math.PI / 180);
-    // Stronger complementary gravity fusion (locked to true world up (0,1,0)) so roll/pitch NEVER accumulate drift!
-    if (Math.abs(gLen - 1) < 0.14 && gSpeed < 120) {
+    // Deadzone micro-noise when completely stationary so yaw never creeps while resting
+    const correctedGyro = gyroRaw.clone().sub(this.gyroBias);
+    if (atRest && correctedGyro.length() < 1.2) {
+      correctedGyro.set(0, 0, 0);
+    }
+
+    const omega = correctedGyro.multiplyScalar(Math.PI / 180);
+
+    // Standard 6-axis Mahony/Complementary gravity fusion:
+    // Constrains Roll & Pitch to true physical gravity (0, +1, 0), while NEVER pulling or fighting Yaw!
+    if (Math.abs(gLen - 1) < 0.12 && gSpeed < 100) {
       const invQ = this.orientation.clone().invert();
       const expected = this.refGravity.clone().applyQuaternion(invQ);
       const measured = accel.clone().divideScalar(gLen);
-      const gain = gSpeed < 25 ? 3.2 : 1.6;
+      const gain = gSpeed < 20 ? 2.4 : 1.2;
       const corr = new THREE.Vector3().crossVectors(measured, expected).multiplyScalar(gain);
       omega.add(corr);
     }
@@ -125,34 +153,15 @@ export class RacketPoseTracker {
       this.orientation.multiply(step).normalize();
     }
 
-    // 6-axis yaw-drift cure (no magnetometer on 6-axis IMU):
-    // When held upright & steady/slow (< 45 deg/s), smoothly pull accumulated horizontal yaw drift
-    // back to neutral facing so placing StickS3 upright on the desk always looks straight!
-    if (gSpeed < 45 && Math.abs(gLen - 1) < 0.12) {
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.orientation);
-      if (up.y > 0.55) {
-        const front = new THREE.Vector3(0, 0, 1).applyQuaternion(this.orientation);
-        if (Math.hypot(front.x, front.z) > 0.25) {
-          const yawErr = Math.atan2(front.x, front.z);
-          const yawGain = atRest ? 2.2 : 0.85;
-          const pull = -yawErr * Math.min(1, dt * yawGain);
-          const qFix = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), pull);
-          this.orientation.premultiply(qFix).normalize();
-        }
-      }
-    }
-
-    // Responsive vertical lift tracker from world-frame linear vertical acceleration:
-    // Moving your hand UP gives a crisp upward impulse that holds briefly before gently relaxing,
-    // and moving your hand DOWN brings it right back down.
+    // Short-term damped vertical lift estimate from world-frame linear vertical acceleration
     if (this.refGravity) {
       const worldAcc = accel.clone().applyQuaternion(this.orientation);
       const linY = (worldAcc.y - this.refGravity.y) * 9.81;
-      const deadbandY = Math.abs(linY) < 0.35 ? 0 : linY;
-      this.liftVel = (this.liftVel + deadbandY * dt) * Math.exp(-dt * 3.8);
-      const relaxRate = this.liftOffset > 0.05 ? 0.55 : 1.1;
-      this.liftOffset = (this.liftOffset + this.liftVel * dt * 2.4) * Math.exp(-dt * relaxRate);
-      this.liftOffset = Math.max(-0.32, Math.min(0.75, this.liftOffset));
+      const deadbandY = Math.abs(linY) < 0.4 ? 0 : linY;
+      this.liftVel = (this.liftVel + deadbandY * dt) * Math.exp(-dt * 4.0);
+      const relaxRate = this.liftOffset > 0.05 ? 0.7 : 1.2;
+      this.liftOffset = (this.liftOffset + this.liftVel * dt * 2.0) * Math.exp(-dt * relaxRate);
+      this.liftOffset = Math.max(-0.28, Math.min(0.65, this.liftOffset));
     }
     return this.orientation;
   }

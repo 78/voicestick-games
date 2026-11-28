@@ -363,7 +363,6 @@ function setupNextPoint() {
   game.aiReactTimer = 0;
   game.aiPlannedHit = false;
   game.aiSwingTriggered = false;
-  poseTracker.recenterYaw();
   stadium.clearTrail();
   stadium.setLandingMarker(0, 0, false);
 
