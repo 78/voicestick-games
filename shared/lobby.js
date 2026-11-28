@@ -24,6 +24,9 @@ function renderBrowserWarning() {
     browserBanner.innerHTML =
       `<div><strong>当前浏览器（${browser.name}）不支持直连本机 VoiceStick</strong><br/>` +
       `Safari 会拦截 HTTPS 网页访问本机 WebSocket（<code>ws://127.0.0.1:47892</code>）。请使用 <strong>Google Chrome</strong> 或 <strong>Microsoft Edge</strong> 打开此页面。</div>`;
+  } else {
+    browserBanner.hidden = true;
+    browserBanner.innerHTML = '';
   }
 }
 
@@ -65,31 +68,45 @@ function renderGames() {
   for (const g of catalog.games) {
     const card = document.createElement('article');
     card.className = `game-card ${g.playable ? 'playable' : 'coming-soon'}`;
-    card.style.setProperty('--card-accent', g.accent || '#0ea5e9');
+    card.style.setProperty('--card-accent', g.accent || '#66c0f4');
 
     const enoughDevices = devices.length >= g.devicesRequired;
     const reqText = g.devicesRequired === 2
-      ? (enoughDevices ? '2 台设备就绪（左/右手）' : '需要 2 台 6 轴设备')
-      : (enoughDevices ? '设备就绪 · 1 台即可玩' : '需 1 台 6 轴设备（支持键盘试玩）');
+      ? (enoughDevices ? '● 2 台设备就绪（左/右手）' : '需要 2 台 6 轴设备')
+      : (enoughDevices ? '● 1 台设备就绪' : '需 1 台 6 轴设备');
+
+    const posterTag = g.playable ? 'a' : 'div';
+    const posterHref = g.playable ? ` href="${g.url}"` : '';
+    const coverImg = g.cover
+      ? `<img class="game-poster" src="${g.cover}" alt="${g.title}" loading="lazy" decoding="async" />`
+      : '';
 
     card.innerHTML = `
-      <div class="game-top">
-        <div class="game-icon">${g.icon || '🎮'}</div>
-        <span class="req-badge ${enoughDevices ? 'ready' : ''}">${reqText}</span>
+      <${posterTag} class="game-poster-wrap"${posterHref}>
+        ${coverImg}
+        <div class="poster-vignette"></div>
+        <div class="poster-badges">
+          <span class="state-badge ${g.playable ? 'live' : 'soon'}">${g.playable ? '可游玩' : '敬请期待'}</span>
+          <span class="req-badge ${enoughDevices ? 'ready' : ''}">${reqText}</span>
+        </div>
+        <div class="poster-caption">
+          <h3 class="game-title">${g.title}</h3>
+          <div class="game-sub">${g.subtitle || ''}</div>
+        </div>
+      </${posterTag}>
+      <div class="game-body">
+        <p class="game-desc">${g.description || ''}</p>
+        <div class="game-footer">
+          <div class="game-tags">
+            ${(g.tags || []).map((t) => `<span class="tag">${t}</span>`).join('')}
+          </div>
+          ${
+            g.playable
+              ? `<a class="play-btn" href="${g.url}">开始游戏 →</a>`
+              : `<span class="play-btn disabled">开发中</span>`
+          }
+        </div>
       </div>
-      <div>
-        <h3 class="game-title">${g.title}</h3>
-        <div class="game-sub">${g.subtitle || ''}</div>
-      </div>
-      <p class="game-desc">${g.description || ''}</p>
-      <div class="game-tags">
-        ${(g.tags || []).map((t) => `<span class="tag">${t}</span>`).join('')}
-      </div>
-      ${
-        g.playable
-          ? `<a class="play-btn" href="${g.url}">开始游戏 →</a>`
-          : `<span class="play-btn disabled">开发中 · 敬请期待</span>`
-      }
     `;
     gamesGrid.appendChild(card);
   }
