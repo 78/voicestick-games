@@ -385,7 +385,7 @@ html, body {
 
 .diff-panel {
   width: min(1040px, 100%);
-  padding: 40px 42px 32px;
+  padding: 26px 36px 24px;
   border-radius: 30px;
   background: rgba(9, 21, 37, 0.94);
   border: 2px solid rgba(102, 192, 244, 0.32);
@@ -393,17 +393,19 @@ html, body {
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 26px;
+  gap: 18px;
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
 }
 
 .diff-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 22px;
+  gap: 18px;
 }
 
 .diff-card {
-  padding: 34px 24px;
+  padding: 24px 20px;
   border-radius: 22px;
   border: 3px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.06);
@@ -695,16 +697,20 @@ html, body {
 /* Bottom-Left Keyboard Trial Hint (auto-hidden when 6-axis device is bound) */
 .kb-hint {
   position: fixed;
-  left: 78px;
-  bottom: 16px;
+  left: 204px;
+  bottom: 14px;
   z-index: 16;
-  padding: 8px 14px;
+  padding: 7px 13px;
   border-radius: 12px;
   background: var(--glass);
   border: 1px solid var(--border);
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--muted);
   backdrop-filter: blur(12px);
+  max-width: calc(100vw - 530px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dev-corner-link {
@@ -727,6 +733,459 @@ html, body {
 .dev-corner-link:hover {
   color: #ffffff;
   background: rgba(8, 20, 34, 0.82);
+}
+
+/* ==================== FOOTWORK PRO UPGRADE UI ==================== */
+
+.footwork-pill.active {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(14, 165, 233, 0.34));
+  border-color: rgba(52, 245, 168, 0.72);
+  color: #d5ffef;
+  box-shadow: 0 0 18px rgba(52, 245, 168, 0.28);
+}
+
+/* Step 2 Footwork Mode Strip */
+.fw-mode-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+.fw-mode-label {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #8cc4e8;
+  text-align: center;
+}
+
+.fw-mode-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.fw-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #c6d8ea;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.fw-mode-card:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.fw-mode-card.focused {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(14, 165, 233, 0.28));
+  border-color: var(--emerald);
+  color: #ffffff;
+  box-shadow: 0 10px 26px rgba(16, 185, 129, 0.28);
+}
+
+.fw-mode-badge {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #b7d3ee;
+}
+
+.fw-mode-badge.pro {
+  background: rgba(52, 245, 168, 0.24);
+  color: var(--emerald);
+}
+
+.fw-mode-name {
+  font-size: 17px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.fw-mode-desc {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #b8d3ea;
+}
+
+/* Golden Split-Step Callout */
+.callout-banner.golden .callout-main {
+  color: #ffe88a;
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.5), 0 0 30px rgba(255, 202, 75, 0.92);
+}
+
+.callout-banner.golden .callout-sub {
+  border-color: rgba(255, 213, 79, 0.72);
+  color: #fff3bf;
+  background: rgba(46, 30, 6, 0.85);
+}
+
+/* Compact Footwork Speed Bar inside Telemetry Card */
+.telemetry-fw-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+  font-weight: 700;
+  color: #bde4ff;
+}
+
+.fw-hud-state {
+  white-space: nowrap;
+  min-width: 112px;
+}
+
+.fw-hud-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  min-width: 64px;
+}
+
+.fw-hud-bar-fill {
+  display: block;
+  width: 28%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38e8ff, #34f5a8);
+  transition: width 0.08s linear;
+}
+
+.fw-hud-bar-fill.boost {
+  background: linear-gradient(90deg, #fbbf24, #ff6b4a);
+}
+
+.fw-hud-split {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 202, 75, 0.25);
+  border: 1px solid rgba(255, 202, 75, 0.7);
+  color: #ffe88a;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+/* Collapsible Oscilloscope Toggle Button */
+.scope-toggle-btn {
+  position: fixed;
+  left: 78px;
+  bottom: 14px;
+  z-index: 54;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 232, 255, 0.42);
+  background: rgba(9, 24, 42, 0.86);
+  color: #d8f4ff;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px rgba(4, 14, 28, 0.4);
+  transition: all 0.15s ease;
+}
+
+.scope-toggle-btn:hover,
+.scope-toggle-btn.open {
+  background: rgba(14, 52, 82, 0.95);
+  border-color: var(--emerald);
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(52, 245, 168, 0.3);
+}
+
+/* Compact Glass 100Hz Oscilloscope & Sim Testbench Drawer */
+.footwork-drawer {
+  position: fixed;
+  left: 14px;
+  bottom: 56px;
+  z-index: 53;
+  width: min(398px, calc(100vw - 28px));
+  padding: 12px 14px 13px;
+  border-radius: 18px;
+  background: rgba(8, 19, 34, 0.92);
+  border: 1.5px solid rgba(56, 232, 255, 0.32);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 18px 46px rgba(2, 10, 22, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.fw-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fw-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #f0f9ff;
+}
+
+.fw-source-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.1);
+  color: #9dc0dc;
+}
+
+.fw-source-pill.live {
+  background: rgba(52, 245, 168, 0.22);
+  color: var(--emerald);
+}
+
+.fw-source-pill.sim {
+  background: rgba(56, 232, 255, 0.22);
+  color: var(--cyan);
+}
+
+.fw-close-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #cde2f5;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fw-close-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.fw-scope-wrap {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(4, 11, 20, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+#fw-scope-canvas {
+  display: block;
+  width: 100%;
+  height: 112px;
+}
+
+.fw-scope-legend {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(226, 240, 255, 0.8);
+  background: rgba(5, 14, 24, 0.68);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.lg-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 3px;
+  vertical-align: middle;
+}
+
+.lg-dot.green { background: #34f5a8; }
+.lg-dot.cyan { background: #38e8ff; }
+.lg-dot.amber { background: #fbbf24; }
+.lg-dot.red { background: #ff5a5f; }
+
+.fw-telemetry-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fw-pill {
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+  font-weight: 800;
+  color: #d2e6f7;
+}
+
+.fw-pill.state {
+  background: rgba(56, 232, 255, 0.18);
+  border-color: rgba(56, 232, 255, 0.45);
+  color: #a5f3fc;
+}
+
+.fw-pill.state.walking {
+  background: rgba(52, 245, 168, 0.22);
+  border-color: rgba(52, 245, 168, 0.55);
+  color: #a7f3d0;
+}
+
+.fw-pill.state.waving {
+  background: rgba(167, 139, 250, 0.26);
+  border-color: rgba(167, 139, 250, 0.6);
+  color: #ddd6fe;
+}
+
+.fw-pill.state.swing {
+  background: rgba(255, 90, 95, 0.26);
+  border-color: rgba(255, 90, 95, 0.65);
+  color: #fecaca;
+}
+
+.fw-pill.lock.on {
+  background: rgba(52, 245, 168, 0.22);
+  border-color: rgba(52, 245, 168, 0.62);
+  color: var(--emerald);
+}
+
+.fw-pill.speed {
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.fw-sim-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.fw-sim-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: #8bb5d8;
+}
+
+.fw-sim-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.fw-sim-btn {
+  padding: 6px 4px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #d6e7f7;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  white-space: nowrap;
+}
+
+.fw-sim-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.fw-sim-btn.active {
+  background: linear-gradient(135deg, #0ea5e9, #10b981);
+  border-color: #ffffff;
+  color: #04131d;
+}
+
+.fw-sim-btn.accent-amber {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.fw-sim-btn.accent-red {
+  border-color: rgba(255, 107, 74, 0.5);
+  color: #ffc5b5;
+}
+
+.fw-sim-btn.accent-cyan {
+  border-color: rgba(56, 232, 255, 0.45);
+  color: #aef4ff;
+}
+
+.fw-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #a9c4dc;
+}
+
+.fw-slider-row label {
+  width: 48px;
+  flex: none;
+  color: #d6e9fa;
+}
+
+.fw-slider-edge {
+  font-size: 10.5px;
+  color: #7ea3c4;
+}
+
+.fw-slider-row input[type="range"] {
+  flex: 1;
+  accent-color: #38e8ff;
+  height: 4px;
+  cursor: pointer;
+}
+
+.fw-slider-val {
+  width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #e6f6ff;
+}
+
+.fw-mini-reset {
+  padding: 2px 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #d6ebff;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.fw-mini-reset:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+@media (max-width: 900px) {
+  .fw-mode-cards {
+    grid-template-columns: 1fr;
+  }
+  .kb-hint {
+    display: none;
+  }
 }
 
 @media (max-width: 900px) {

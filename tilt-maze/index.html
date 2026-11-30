@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>重力迷宫滚球 · Tilt Labyrinth</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Live HUD -->
+  <div class="vs-hud-box maze-hud-left" id="hud-left" hidden>
+    <div class="hud-row">
+      <span class="hud-badge" id="hud-level">LV 1/6</span>
+      <strong class="hud-title" id="hud-level-name">胡桃木入门</strong>
+    </div>
+    <div class="hud-metrics">
+      <div class="metric">
+        <span class="metric-label">用时</span>
+        <strong id="hud-time">00.0s</strong>
+      </div>
+      <div class="metric">
+        <span class="metric-label">星星</span>
+        <strong id="hud-stars">☆☆☆</strong>
+      </div>
+      <div class="metric">
+        <span class="metric-label">失误</span>
+        <strong id="hud-falls">0</strong>
+      </div>
+    </div>
+  </div>
+
+  <div class="vs-hud-box maze-hud-right" id="hud-right" hidden>
+    <div class="tilt-gauge" title="实时重力倾角">
+      <div class="tilt-ring">
+        <div class="tilt-cross-h"></div>
+        <div class="tilt-cross-v"></div>
+        <div class="tilt-dot" id="tilt-dot"></div>
+      </div>
+      <div class="tilt-meta">
+        <div class="ability-bar-wrap">
+          <span>小跳 (语音键/Space)</span>
+          <div class="ability-track"><div class="ability-fill" id="hop-fill"></div></div>
+        </div>
+        <div class="ability-state" id="brake-state">急刹待命 (侧键/Shift)</div>
+        <button class="vs-btn mini-btn" id="btn-level-menu" type="button">选关</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start / Level Select Overlay -->
+  <div class="vs-overlay" id="start-overlay">
+    <div class="vs-card maze-card">
+      <div class="card-kicker">ZERO-DRIFT GRAVITY PHYSICS · 6 HANDCRAFTED BOARDS</div>
+      <h1>重力迷宫滚球</h1>
+      <p>
+        100% 零漂移 <strong>Roll / Pitch</strong> 重力倾角操控 3D 质感棋盘，引导金属钢珠越过陷阱孔、弹力桩、移动激光与加速带，收集星星并冲入终点漩涡！
+      </p>
+      <div class="controls-grid">
+        <div class="ctrl-item"><strong>StickS3 体感</strong><span>倾斜滚球 · 语音键小跳 · 侧键急刹</span></div>
+        <div class="ctrl-item"><strong>键盘直玩</strong><span>WASD/方向键倾斜 · Space 小跳 · Shift 急刹</span></div>
+      </div>
+      <div class="level-label">选择关卡（共 6 关 · 收集 18 颗星）</div>
+      <div class="vs-pill-group" id="level-chips"></div>
+      <div class="card-actions">
+        <button class="vs-primary-btn" id="btn-start" type="button">开始挑战</button>
+        <button class="vs-chip" id="btn-invert-y" type="button">俯仰方向: 标准</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stage Clear / Game Over Overlay -->
+  <div class="vs-overlay" id="result-overlay" hidden>
+    <div class="vs-card maze-card">
+      <div class="card-kicker" id="result-kicker">STAGE CLEAR!</div>
+      <h1 id="result-title">关卡完成</h1>
+      <div class="result-stars" id="result-stars">★★★</div>
+      <p id="result-summary">用时 12.4 秒 · 0 次掉落</p>
+      <div class="result-stats" id="result-stats"></div>
+      <div class="card-actions">
+        <button class="vs-primary-btn" id="btn-next" type="button">下一关 →</button>
+        <button class="vs-btn" id="btn-replay" type="button">重玩本关</button>
+        <button class="vs-btn" id="btn-select-again" type="button">返回选关</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

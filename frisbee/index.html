@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>海滨极限飞盘 · VoiceStick</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Top-left Score & Throw HUD -->
+  <div class="vs-hud-box frisbee-hud" id="frisbee-hud" hidden>
+    <div class="fh-row">
+      <div class="fh-stat">
+        <span>总分</span>
+        <strong id="hud-score">0</strong>
+      </div>
+      <div class="fh-stat">
+        <span>回合</span>
+        <strong id="hud-throw">1 / 10</strong>
+      </div>
+      <div class="fh-stat">
+        <span>穿环</span>
+        <strong id="hud-rings">0</strong>
+      </div>
+    </div>
+    <div class="fh-wind" id="hud-wind">🌬 海风：→ 2.4 m/s</div>
+  </div>
+
+  <!-- Top-right Bank / Curve Readout -->
+  <div class="vs-hud-box frisbee-bank" id="frisbee-bank" hidden>
+    <div class="bank-title">飞盘倾角（气动弧线）</div>
+    <div class="bank-val" id="bank-val">平飞 Straight 0°</div>
+    <div class="bank-sub">左倾向左拐 · 右倾向右拐</div>
+  </div>
+
+  <!-- Floating Callout -->
+  <div class="frisbee-callout" id="frisbee-callout" hidden></div>
+
+  <!-- Start / End Overlay -->
+  <div class="vs-overlay" id="start-overlay">
+    <div class="vs-card">
+      <div class="frisbee-kicker">VOICESTICK COASTAL SKY FRISBEE</div>
+      <h1 id="overlay-title">🥏 海滨极限飞盘</h1>
+      <p id="overlay-desc">
+        10 轮海滨极限飞盘挑战！看准风向筒，甩出完美气动弧线穿越空中发光光环，
+        并精准落入远方<strong>沙滩萌犬接盘区</strong>赢取巨额加分！
+      </p>
+      <div class="frisbee-guide">
+        <div><strong>StickS3 体感</strong><span>手腕 Roll 倾角决定内外旋弧线 → 按住语音键反手横甩并松手掷出！</span></div>
+        <div><strong>鼠标 / 键盘</strong><span>鼠标左右（或 A/D）调节飞盘倾角与弧线 → 按住左键或空格蓄力松开掷出！</span></div>
+      </div>
+      <div class="frisbee-summary" id="frisbee-summary" hidden></div>
+      <button class="vs-primary-btn" id="btn-start" type="button">开始 10 轮挑战 🥏</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -162,8 +162,10 @@ export class MatchPlayer {
     this.targetZ = z;
   }
 
-  triggerSplitStep() {
-    if (this.animState === 'ready') this.splitStepTimer = 0.28;
+  triggerSplitStep(force = false) {
+    if (force || this.animState === 'ready' || this.animState === 'prep_fh' || this.animState === 'prep_bh') {
+      this.splitStepTimer = 0.30;
+    }
   }
 
   setPrep(side) {
@@ -199,7 +201,7 @@ export class MatchPlayer {
     return new THREE.Vector3(this.x, 1.1, this.z);
   }
 
-  update(dt, liveIMUQuat = null, liveBlend = 0.38, liveLiftOffset = 0, liveTiltQuat = null) {
+  update(dt, liveIMUQuat = null, liveBlend = 0.38, liveLiftOffset = 0, liveTiltQuat = null, externalWalkIntensity = 0) {
     // 1. Smooth athletic movement toward targetX / targetZ with acceleration & braking
     const dx = this.targetX - this.x;
     const dz = this.targetZ - this.z;
@@ -312,10 +314,21 @@ export class MatchPlayer {
       composed.torsoYaw += Math.max(-0.45, Math.min(0.45, -localVx * 0.07));
     } else if (this.splitStepTimer > 0) {
       this.splitStepTimer = Math.max(0, this.splitStepTimer - dt);
-      const hop = Math.sin((this.splitStepTimer / 0.28) * Math.PI);
-      composed.pelvis[1] += hop * 0.1;
-      composed.lFoot[1] += hop * 0.08;
-      composed.rFoot[1] += hop * 0.08;
+      const hop = Math.sin((this.splitStepTimer / 0.30) * Math.PI);
+      composed.pelvis[1] += hop * 0.13;
+      composed.lFoot[1] += hop * 0.10;
+      composed.rFoot[1] += hop * 0.10;
+    } else if (externalWalkIntensity > 0.2 && this.animState !== 'swing') {
+      // Stepping in place with StickS3 Footwork PRO mode: lively on-the-toes athletic cadence!
+      this.stridePhase += dt * (6.2 + externalWalkIntensity * 5.8);
+      const s = Math.sin(this.stridePhase);
+      const c = Math.cos(this.stridePhase);
+      const stepLift = Math.min(1, externalWalkIntensity) * 0.14;
+      composed.lFoot[1] += Math.max(0, c) * stepLift;
+      composed.rFoot[1] += Math.max(0, -c) * stepLift;
+      composed.lFoot[2] += s * 0.08 * externalWalkIntensity;
+      composed.rFoot[2] -= s * 0.08 * externalWalkIntensity;
+      composed.pelvis[1] += Math.abs(c) * 0.045 * externalWalkIntensity;
     } else if (this.animState === 'ready') {
       // Subtle living athletic idle breathing bounce
       const breath = Math.sin(performance.now() * 0.0045) * 0.015;

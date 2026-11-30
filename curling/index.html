@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>体感冰壶大师 · VoiceStick</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Left Scoreboard HUD -->
+  <div class="vs-hud-box curl-scoreboard" id="hud-score" hidden>
+    <div class="curl-end-badge">第 <strong id="hud-end">1</strong> / 4 局</div>
+    <div class="curl-teams">
+      <div class="team-row red">
+        <span class="team-dot"></span>
+        <span class="team-name">红队 (你)</span>
+        <strong class="team-pts" id="score-red">0</strong>
+      </div>
+      <div class="stones-left" id="stones-red"></div>
+      <div class="team-row yellow">
+        <span class="team-dot"></span>
+        <span class="team-name">黄队 (AI)</span>
+        <strong class="team-pts" id="score-yellow">0</strong>
+      </div>
+      <div class="stones-left" id="stones-yellow"></div>
+    </div>
+    <div class="curl-spin-box">
+      <span>旋转方向 (Q/E 或出手扭腕)</span>
+      <div class="spin-btns">
+        <button class="vs-btn spin-btn active" id="btn-spin-ccw" type="button">↺ 左旋</button>
+        <button class="vs-btn spin-btn" id="btn-spin-cw" type="button">↻ 右旋</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Turn / Sweep Status Banner -->
+  <div class="curl-banner" id="curl-banner" hidden></div>
+
+  <!-- End Summary Toast / Overlay -->
+  <div class="vs-overlay" id="end-overlay" hidden>
+    <div class="vs-card">
+      <div class="curl-kicker" id="end-kicker">END COMPLETE</div>
+      <h1 id="end-title">第 1 局结算</h1>
+      <p id="end-desc">红队更接近大本营圆心，本局得 2 分！</p>
+      <div class="end-score-compare">
+        <div class="esc-box red"><span>红队 (你)</span><strong id="esc-red">2</strong></div>
+        <div class="esc-vs">VS</div>
+        <div class="esc-box yellow"><span>黄队 (AI)</span><strong id="esc-yellow">0</strong></div>
+      </div>
+      <button class="vs-primary-btn" id="btn-next-end" type="button">进入下一局 🥌</button>
+    </div>
+  </div>
+
+  <!-- Start Overlay -->
+  <div class="vs-overlay" id="start-overlay">
+    <div class="vs-card">
+      <div class="curl-kicker">VOICESTICK 6-AXIS ICE CURLING</div>
+      <h1>🥌 体感冰壶大师</h1>
+      <p>
+        4 局经典冰壶对决（每局双方各 4 壶）！真实物理碰撞、弧线旋壶与<strong>高频摇晃擦冰减阻</strong>，
+        精准入营占领圆心或暴力撞飞对手冰壶！
+      </p>
+      <div class="curl-guide">
+        <div><strong>1. 瞄准与旋壶</strong><span>手腕 Roll 倾角瞄准（或 A/D）；出手扭腕 / Q、E 选左右旋</span></div>
+        <div><strong>2. 推壶出手</strong><span>按住语音键前推松开（或按住空格蓄力松开）控制初速度</span></div>
+        <div><strong>3. 高频擦冰！</strong><span>冰壶滑行时高频左右狂摇手柄（或连按空格/左右晃鼠标）擦冰加速！</span></div>
+      </div>
+      <button class="vs-primary-btn" id="btn-start" type="button">开始 4 局对决 🥌</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

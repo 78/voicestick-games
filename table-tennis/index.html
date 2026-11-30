@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>体感乒乓球 · VoiceStick</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Scoreboard HUD -->
+  <div class="tt-scoreboard vs-hud-box" id="hud-score" hidden>
+    <div class="tt-side tt-player">
+      <span class="tt-name">YOU <span class="tt-serve-dot" id="serve-player">●</span></span>
+      <strong class="tt-pts" id="pts-player">0</strong>
+    </div>
+    <div class="tt-center-meta">
+      <span class="tt-rally" id="hud-rally">RALLY 0</span>
+      <span class="tt-diff-tag" id="hud-diff-tag">俱乐部</span>
+    </div>
+    <div class="tt-side tt-ai">
+      <strong class="tt-pts" id="pts-ai">0</strong>
+      <span class="tt-name"><span class="tt-serve-dot" id="serve-ai" hidden>●</span> AI</span>
+    </div>
+  </div>
+
+  <!-- Live Blade Tilt & Spin Gauge -->
+  <div class="tt-blade-hud vs-hud-box" id="hud-blade" hidden>
+    <div class="tt-blade-title">拍面姿态 / 旋转</div>
+    <div class="tt-spin-badge" id="hud-spin-mode">平击快攻 FLAT</div>
+    <div class="tt-blade-meter">
+      <span class="tt-meter-lbl">削球</span>
+      <div class="tt-meter-track">
+        <div class="tt-meter-thumb" id="blade-thumb"></div>
+      </div>
+      <span class="tt-meter-lbl">弧圈</span>
+    </div>
+  </div>
+
+  <!-- Serve Prompt Banner -->
+  <div class="tt-serve-banner" id="serve-banner" hidden>
+    挥动 StickS3 / 点击屏幕 / 按 Space 发球
+  </div>
+
+  <!-- Start Overlay -->
+  <div class="vs-overlay" id="overlay-start">
+    <div class="vs-card tt-card">
+      <div class="tt-emblem">🏓</div>
+      <h1>体感乒乓球 PRO</h1>
+      <p>
+        用无漂移手腕 <strong>Roll</strong> 左右移拍、<strong>Pitch</strong> 调整拍面倾角，<br />
+        小幅度快挥甩腕打出 <strong>上旋弧圈 / 平击快攻 / 下旋削球</strong>！11 分制胜（10 平后领先 2 分获胜）。
+      </p>
+      <div class="vs-pill-group" id="diff-selector">
+        <button class="vs-chip" data-diff="easy" type="button">🌱 入门新秀</button>
+        <button class="vs-chip active" data-diff="normal" type="button">🔥 俱乐部主力</button>
+        <button class="vs-chip" data-diff="pro" type="button">👑 国家队大师</button>
+      </div>
+      <div class="tt-tips-grid">
+        <div class="tt-tip">
+          <strong>StickS3 体感</strong>
+          <span>手腕左右倾移拍 · 前压弧圈 / 后仰削球<br />短促甩腕即可击球，语音键发球</span>
+        </div>
+        <div class="tt-tip">
+          <strong>鼠标 / 键盘</strong>
+          <span>鼠标移动控拍位与拍面倾角<br />左键 / Space 击球 · Q 弧圈 · E 削球</span>
+        </div>
+      </div>
+      <button class="vs-primary-btn tt-start-btn" id="btn-start" type="button">🏓 开球对决</button>
+    </div>
+  </div>
+
+  <!-- End Overlay -->
+  <div class="vs-overlay" id="overlay-end" hidden>
+    <div class="vs-card tt-card">
+      <div class="tt-result-badge" id="end-badge">VICTORY</div>
+      <h1 id="end-title">比赛胜利！</h1>
+      <div class="tt-final-score" id="end-final-score">11 : 7</div>
+      <div class="tt-summary-grid">
+        <div class="tt-sum-item">
+          <span>最长回合</span>
+          <strong id="end-max-rally">0 拍</strong>
+        </div>
+        <div class="tt-sum-item">
+          <span>弧圈/削球</span>
+          <strong id="end-spin-shots">0 次</strong>
+        </div>
+      </div>
+      <div class="vs-pill-group" id="end-diff-selector">
+        <button class="vs-chip" data-diff="easy" type="button">🌱 入门新秀</button>
+        <button class="vs-chip active" data-diff="normal" type="button">🔥 俱乐部主力</button>
+        <button class="vs-chip" data-diff="pro" type="button">👑 国家队大师</button>
+      </div>
+      <button class="vs-primary-btn tt-start-btn" id="btn-replay" type="button">🏓 再打一局</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -178,4 +178,39 @@ export class TennisSFX {
     src.start(now);
     src.stop(now + 1.0);
   }
+
+  // Crisp athletic split-step golden boost chime + sneaker burst
+  splitStep() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [523.25, 783.99, 1046.5].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t0 = now + idx * 0.04;
+      osc.frequency.setValueAtTime(f, t0);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.exponentialRampToValueAtTime(0.14, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.2);
+    });
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1600, now);
+      bp.Q.setValueAtTime(1.4, now);
+      const gN = ctx.createGain();
+      gN.gain.setValueAtTime(0.001, now);
+      gN.gain.exponentialRampToValueAtTime(0.18, now + 0.01);
+      gN.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+      src.connect(bp).connect(gN).connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.11);
+    }
+  }
 }

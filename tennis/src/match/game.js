@@ -5,6 +5,7 @@ import { PersonalStrokeClassifier, STROKE_META } from './classifier.js';
 import { TennisSFX } from './sfx.js';
 import { MotionBridgeClient, RacketPoseTracker } from '../imu.js';
 import { detectBrowserSupport } from '../../../shared/motion-sdk.js';
+import { WalkWaveClassifier, SyntheticWalkWaveIMU } from '../../../shared/walk-wave-classifier.js';
 
 const params = new URLSearchParams(window.location.search);
 const WS_URL = params.get('ws') || 'ws://127.0.0.1:47892';
@@ -48,6 +49,30 @@ const pauseMenuListEl = $('pause-menu-list');
 const wsAlertBanner = $('ws-alert-banner');
 const wsAlertText = $('ws-alert-text');
 const wsAlertRetry = $('ws-alert-retry');
+// Footwork PRO + 100Hz Oscilloscope & Sim Testbench DOM
+const btnFootworkMode = $('btn-footwork-mode');
+const footworkModeCardsEl = $('footwork-mode-cards');
+const fwHudRow = $('fw-hud-row');
+const fwHudStateEl = $('fw-hud-state');
+const fwHudBarFill = $('fw-hud-bar-fill');
+const fwHudSplitBadge = $('fw-hud-split-badge');
+const btnScopeToggle = $('btn-scope-toggle');
+const footworkDrawerEl = $('footwork-drawer');
+const btnDrawerClose = $('btn-drawer-close');
+const fwSourcePill = $('fw-source-pill');
+const fwScopeCanvas = $('fw-scope-canvas');
+const fwPillState = $('fw-pill-state');
+const fwPillSpm = $('fw-pill-spm');
+const fwPillGvar = $('fw-pill-gvar');
+const fwPillLock = $('fw-pill-lock');
+const fwPillJerk = $('fw-pill-jerk');
+const fwPillSpeed = $('fw-pill-speed');
+const fwSimButtonsEl = $('fw-sim-buttons');
+const fwTiltRollInput = $('fw-tilt-roll');
+const fwTiltRollVal = $('fw-tilt-roll-val');
+const fwTiltPitchInput = $('fw-tilt-pitch');
+const fwTiltPitchVal = $('fw-tilt-pitch-val');
+const btnFwTiltReset = $('btn-fw-tilt-reset');
 if (btnSaveLog && DEV_MODE) btnSaveLog.hidden = false;
 
 // ==================== MATCH DIAGNOSTIC LOGGER ====================
@@ -130,6 +155,7 @@ const stadium = new CoastalStadiumScene(viewport);
 const sfx = new TennisSFX();
 const classifier = new PersonalStrokeClassifier();
 const poseTracker = new RacketPoseTracker();
+const walkClassifier = new WalkWaveClassifier();
 
 const player = new MatchPlayer({
   scene: stadium.scene,
@@ -145,6 +171,9 @@ const opponent = new MatchPlayer({
 // Match & ball physics state
 const game = {
   difficulty: 'pro',
+  footworkMode: params.get('mode') === 'auto' ? 'auto' : 'footwork', // 'footwork' (PRO) | 'auto' (classic)
+  simActive: false,
+  simMode: 'off',
   // Score
   gamesYou: 0,
   gamesAi: 0,
@@ -205,16 +234,111 @@ classifier.onDiagnostic = (diag) => {
   });
 };
 
+// ==================== FOOTWORK PRO RUNTIME STATE ====================
+
+const footwork = {
+  latest: null,
+  lastSampleMs: 0,
+  walkIntensity: 0,
+  holdoverUntil: 0,
+  holdoverIntensity: 0,
+  splitBoostUntil: 0,
+  lastSplitTriggerMs: -1e9,
+  roll: 0,
+  pitch: 0,
+  currentMaxSpeed: 2.6,
+  guardBlockedSwings: 0,
+  lastHudUpdateMs: 0,
+  lastSimDeviceMs: 0,
+  pendingSwingFlash: false,
+  scopeBuf: [], // sliding 100Hz oscilloscope buffer (260 samples = 2.6s)
+  scopeMax: 260,
+  drawerOpen: false,
+};
+
+const keysHeld = new Set();
+
+function shortWalkStateZh(wf) {
+  if (!wf) return '静立';
+  if (wf.state === 'walk_and_swing') return '边跑边挥';
+  if (wf.state === 'swing') return '挥拍';
+  if (wf.state === 'waving') return '挥手';
+  if (wf.state === 'running') return '快跑';
+  if (wf.state === 'walking') return wf.harmonicLock2to1 ? '2:1摆臂走动' : '走动';
+  return '静立';
+}
+
+function updateKbHintText() {
+  if (!kbHint) return;
+  if (game.footworkMode === 'footwork') {
+    kbHint.textContent = '步法 PRO 键盘：WASD/方向键 跑位 · Shift 分腿垫步 · 空格 发球/正手 · F 反手 · Q 上旋 · E 切削 · R 扣杀 · Esc 菜单';
+  } else {
+    kbHint.textContent = '无设备键盘试玩：空格 发球/正手 · F 反手 · Q 上旋 · E 切削 · D 直线 · R 扣杀 · Esc 菜单';
+  }
+}
+
+function setFootworkMode(nextMode, announce = false) {
+  const mode = nextMode === 'auto' ? 'auto' : 'footwork';
+  game.footworkMode = mode;
+  const isPro = mode === 'footwork';
+  if (btnFootworkMode) {
+    btnFootworkMode.textContent = isPro ? '🏃 步法: PRO' : '🏃 步法: 自动';
+    btnFootworkMode.classList.toggle('active', isPro);
+  }
+  if (footworkModeCardsEl) {
+    footworkModeCardsEl.querySelectorAll('.fw-mode-card').forEach((card) => {
+      card.classList.toggle('focused', card.dataset.fw === mode);
+    });
+  }
+  if (!isPro) {
+    player.maxSpeed = 7.6;
+    footwork.currentMaxSpeed = 7.6;
+  }
+  updateKbHintText();
+  matchLog.write('footwork_mode_changed', { footworkMode: mode });
+  if (announce) {
+    showCallout(
+      isPro ? '体感步法 PRO 已开启' : '自动跑位（经典）',
+      isPro ? '踏步加速 · 倾角选边上网 · 分腿垫步 1.4x' : 'AI 自动跑位，专注挥拍击球',
+      1150,
+      isPro
+    );
+  }
+}
+
+function triggerFootworkSplitStep(source = 'imu') {
+  const now = performance.now();
+  if (now - footwork.lastSplitTriggerMs < 780) return;
+  footwork.lastSplitTriggerMs = now;
+
+  player.triggerSplitStep(true);
+  stadium.spawnSplitStepRing(player.x, player.z);
+  sfx.splitStep();
+
+  if (game.footworkMode === 'footwork' && menuMode === null) {
+    footwork.splitBoostUntil = now + 1200;
+    const bonusDetail = game.lastHitter === 'ai' || game.phase === 'rally'
+      ? '1.4x 爆发加速 · 甜区扩大 1.2s'
+      : '启动就绪 · 1.4x 爆发 1.2s';
+    showCallout('SPLIT-STEP! 黄金启动', bonusDetail, 1100, true);
+    matchLog.write('split_step_boost', { source, phase: game.phase, lastHitter: game.lastHitter });
+  }
+}
+
 // ==================== CALLOUTS & SCOREBOARD ====================
 
 let calloutTimeout = null;
-function showCallout(main, sub = '', durationMs = 1500) {
+function showCallout(main, sub = '', durationMs = 1500, golden = false) {
   calloutMain.textContent = main;
   calloutSub.textContent = sub;
   calloutSub.hidden = !sub;
+  calloutBanner.classList.toggle('golden', Boolean(golden));
   calloutBanner.hidden = false;
   clearTimeout(calloutTimeout);
-  calloutTimeout = setTimeout(() => { calloutBanner.hidden = true; }, durationMs);
+  calloutTimeout = setTimeout(() => {
+    calloutBanner.hidden = true;
+    calloutBanner.classList.remove('golden');
+  }, durationMs);
 }
 
 function updateScoreboard() {
@@ -415,7 +539,15 @@ function triggerPlayerServeToss() {
 
 function executePlayerStroke(stroke) {
   sfx.ensure();
-  game.lastSwingLogMs = performance.now();
+  const nowStroke = performance.now();
+  game.lastSwingLogMs = nowStroke;
+  footwork.pendingSwingFlash = true;
+  // Walk Holdover: swinging while running preserves footwork momentum for 0.55s without stalling!
+  if (game.footworkMode === 'footwork' && (footwork.walkIntensity > 0.16 || footwork.latest?.isWalking)) {
+    footwork.holdoverUntil = nowStroke + 550;
+    footwork.holdoverIntensity = Math.max(footwork.walkIntensity, 0.55);
+  }
+  const splitBoostActive = game.footworkMode === 'footwork' && nowStroke < footwork.splitBoostUntil;
   const dzNow = game.ballPos.z - player.z;
   const dxNow = game.ballPos.x - player.x;
   const baseLog = {
@@ -511,12 +643,14 @@ function executePlayerStroke(stroke) {
     return;
   }
 
-  // Realistic hitting pocket:
+  // Realistic hitting pocket (widened cleanly during Split-Step 1.2s golden window!):
   // - Front limit: -3.1m (-3.3m on net volley) so lifting/coiling while ball is still far away never hits early
   // - Behind-player limit: +0.75m (and hard-reject if ball is already > 1.05m behind you!)
-  const minFrontDz = (game.incomingType === 'short_net' || player.z < 8.4) ? -3.3 : -3.1;
-  const maxBehindDz = 0.75;
-  const inZone = (dzCur <= 1.05 && dz >= minFrontDz && dz <= maxBehindDz && dx <= 2.9 && game.bouncesOnSide <= 1);
+  const minFrontDz = ((game.incomingType === 'short_net' || player.z < 8.4) ? -3.3 : -3.1) - (splitBoostActive ? 0.35 : 0);
+  const maxBehindDz = 0.75 + (splitBoostActive ? 0.25 : 0);
+  const maxCurBehindDz = 1.05 + (splitBoostActive ? 0.25 : 0);
+  const maxReachDx = 2.9 + (splitBoostActive ? 0.65 : 0);
+  const inZone = (dzCur <= maxCurBehindDz && dz >= minFrontDz && dz <= maxBehindDz && dx <= maxReachDx && game.bouncesOnSide <= 1);
   if (!inZone) {
     const missReason = game.bouncesOnSide > 1
       ? 'already_bounced_twice'
@@ -581,12 +715,13 @@ function executePlayerStroke(stroke) {
   //       LATE   (dz > -1.40) -> clean LEFT down-the-line!
   const timingErr = dz - sweetDz; // negative = early, positive = late
   const absTiming = Math.abs(timingErr);
+  const perfectWindow = splitBoostActive ? 0.90 : 0.65;
   let timingLabel = 'PERFECT!';
   let timingBonus = 1.12;
-  if (absTiming <= 0.65) {
-    timingLabel = 'PERFECT!';
-    timingBonus = 1.14;
-  } else if (timingErr < -0.65) {
+  if (absTiming <= perfectWindow) {
+    timingLabel = splitBoostActive ? 'GOLDEN PERFECT!' : 'PERFECT!';
+    timingBonus = splitBoostActive ? 1.18 : 1.14;
+  } else if (timingErr < -perfectWindow) {
     timingLabel = 'EARLY';
     timingBonus = 1.02;
   } else {
@@ -876,6 +1011,82 @@ function stepMatch(dt) {
   }
 
   // Player & Opponent athletic court positioning!
+  const nowStep = performance.now();
+  const isFootworkPro = game.footworkMode === 'footwork';
+  const splitBoostActive = isFootworkPro && nowStep < footwork.splitBoostUntil;
+
+  // Decay walk intensity cleanly when no live/sim IMU stream is feeding samples
+  if (nowStep - footwork.lastSampleMs > 380) {
+    footwork.walkIntensity = Math.max(0, footwork.walkIntensity - dt * 2.4);
+  }
+  const effWalk = Math.max(
+    footwork.walkIntensity,
+    nowStep < footwork.holdoverUntil ? footwork.holdoverIntensity : 0
+  );
+
+  // Keyboard manual footwork vector in Footwork PRO mode (WASD / Arrow keys)
+  let kbMoveX = 0;
+  let kbMoveZ = 0;
+  if (isFootworkPro) {
+    if (keysHeld.has('KeyA') || keysHeld.has('ArrowLeft')) kbMoveX -= 1;
+    if (keysHeld.has('KeyD') || keysHeld.has('ArrowRight')) kbMoveX += 1;
+    if (keysHeld.has('KeyW') || keysHeld.has('ArrowUp')) kbMoveZ -= 1;
+    if (keysHeld.has('KeyS') || keysHeld.has('ArrowDown')) kbMoveZ += 1;
+  }
+  const kbMoving = kbMoveX !== 0 || kbMoveZ !== 0;
+
+  if (isFootworkPro) {
+    // Footwork PRO speed: low auto-drift (~2.6 m/s), stepping/running dynamically boosts up to 9.6 m/s!
+    // Split-step bonus multiplies burst speed by 1.4x for 1.2s!
+    const baseSpeed = kbMoving ? 8.6 : (2.6 + effWalk * 7.0);
+    player.maxSpeed = baseSpeed * (splitBoostActive ? 1.4 : 1.0);
+    footwork.currentMaxSpeed = player.maxSpeed;
+  } else {
+    player.maxSpeed = 7.6;
+    footwork.currentMaxSpeed = 7.6;
+  }
+
+  // Helper: apply wrist yaw-free roll/pitch steering cleanly on top of natural ball tracking
+  const applyFootworkSteering = (baseTx, baseTz, recovering = false) => {
+    if (!isFootworkPro) return [baseTx, baseTz];
+    if (kbMoving) {
+      const len = Math.hypot(kbMoveX, kbMoveZ) || 1;
+      const nx = kbMoveX / len;
+      const nz = kbMoveZ / len;
+      return [
+        Math.max(-5.4, Math.min(5.4, player.x + nx * 2.4)),
+        Math.max(4.4, Math.min(12.2, player.z + nz * 2.4)),
+      ];
+    }
+    const rawRoll = footwork.roll;
+    const rollDz = Math.abs(rawRoll) < 0.10 ? 0 : Math.sign(rawRoll) * Math.min(1, (Math.abs(rawRoll) - 0.10) / 0.70);
+    const rollBias = rollDz * 3.8; // ±3.8m yaw-free lateral tilt steering
+
+    let tx = baseTx;
+    if (Math.abs(rollDz) > 0.01) {
+      if (recovering) {
+        tx = Math.max(-5.2, Math.min(5.2, rollDz * 4.4));
+      } else {
+        // Empower lateral steer cleanly while still helping track incoming shots!
+        const steerBlend = Math.min(0.45, Math.abs(rollDz) * 0.45);
+        tx = Math.max(-5.4, Math.min(5.4, baseTx * (1 - steerBlend) + rollBias));
+      }
+    }
+
+    let tz = baseTz;
+    const pitch = footwork.pitch;
+    if (pitch > 0.25 && (effWalk > 0.14 || game.simActive)) {
+      // Forward pitch (> 0.25) + stepping charges the net (up to z ~ 5.2 for volley!)
+      const netU = Math.max(0, Math.min(1, (pitch - 0.25) / 0.35));
+      tz = baseTz + (5.2 - baseTz) * netU;
+    } else if (pitch < -0.22) {
+      // Leaning back retreats smoothly to deep baseline (z ~ 11.8)
+      const backU = Math.max(0, Math.min(1, (-pitch - 0.22) / 0.35));
+      tz = baseTz + (11.8 - baseTz) * backU;
+    }
+    return [tx, Math.max(4.4, Math.min(12.2, tz))];
+  };
+
   if (game.lastHitter === 'ai') {
     // Ball coming to YOU: protagonist sprints to baseline, charges net on short balls, or sets under high lobs!
     let tx, tz;
@@ -891,7 +1102,8 @@ function stepMatch(dt) {
       tx = Math.max(-5.2, Math.min(5.2, game.predictedIntercept.x + offset));
       tz = Math.max(7.8, Math.min(12.2, game.predictedIntercept.z + 0.45));
     }
-    player.setTarget(tx, tz);
+    const [finalTx, finalTz] = applyFootworkSteering(tx, tz, false);
+    player.setTarget(finalTx, finalTz);
     // Opponent recovers smoothly toward far center baseline (slower if stretched)
     opponent.setTarget(opponent.x * 0.42, -10.8);
 
@@ -912,15 +1124,18 @@ function stepMatch(dt) {
       promptText.textContent = inStrikeWindow ? '⚡ 网前机会球！挥拍截击！' : '⚡ 对手放短球！冲上网前准备截击！';
       actionPrompt.classList.toggle('strike-now', inStrikeWindow);
     } else if (inStrikeWindow) {
-      promptText.textContent = '现在挥拍！';
+      promptText.textContent = splitBoostActive ? '⚡ SPLIT-STEP 甜区扩大 · 现在挥拍！' : '现在挥拍！';
       actionPrompt.classList.add('strike-now');
     } else {
-      promptText.textContent = '对手来球 · 做好引拍准备';
+      promptText.textContent = isFootworkPro
+        ? (effWalk > 0.25 ? '🏃 踏步冲刺到位中 · 准备挥拍！' : '对手来球 · 踏步加速 / 倾角跑位 / 垫步爆发')
+        : '对手来球 · 做好引拍准备';
       actionPrompt.classList.remove('strike-now');
     }
   } else {
     // Ball flying toward AI Opponent: protagonist recovers smoothly toward center baseline
-    player.setTarget(player.x * 0.25, 10.7);
+    const [recTx, recTz] = applyFootworkSteering(player.x * 0.25, 10.7, true);
+    player.setTarget(recTx, recTz);
     player.setPrep('ready');
     stadium.setLandingMarker(game.predictedBounce.x, game.predictedBounce.z, game.bouncesOnSide === 0, false, 'normal');
 
@@ -1103,6 +1318,7 @@ function closeMenu() {
 function confirmGripAndProceed() {
   sfx.ensure();
   poseTracker.recenter();
+  walkClassifier.calibrateGrip?.();
   if (!game.boundDeviceId && lastKnownDevices.length === 1) {
     bridge.assignDevice(lastKnownDevices[0].id, 'racket');
   }
@@ -1332,8 +1548,8 @@ const bridge = new MotionBridgeClient({
     const live = Boolean(racketId && streamingSet.has(racketId));
     const dev = lastKnownDevices.find((d) => d.id === racketId);
 
-    // Auto-bind sole 6-axis device on entry so the Grip Check protagonist mirrors your hand immediately!
-    if (!racketId && lastKnownDevices.length === 1) {
+    // Auto-bind first available 6-axis device immediately on entry so buttons & Grip Check work without needing a swing first!
+    if (!racketId && lastKnownDevices.length >= 1) {
       bridge.assignDevice(lastKnownDevices[0].id, 'racket');
     }
 
@@ -1362,6 +1578,9 @@ const bridge = new MotionBridgeClient({
     }
   },
   onSample(sample) {
+    // If synthetic testbench is running, ignore bridge samples to keep timelines cleanly isolated
+    if (game.simActive) return;
+
     game.sampleCounter++;
     const now = performance.now();
     if (now - game.hzTimer >= 1000) {
@@ -1373,33 +1592,7 @@ const bridge = new MotionBridgeClient({
       }
     }
 
-    poseTracker.update(sample);
-    // Allow test-swings right on Step 1 Grip Check so user can feel forehand/backhand swing immediately!
-    if (menuMode === 'grip') {
-      const testStroke = classifier.push(sample);
-      if (testStroke) {
-        player.triggerSwing(testStroke.label, testStroke.color);
-        sfx.ensure();
-        sfx.racketHit({ power: 0.45, spin: testStroke.spin });
-      }
-      return;
-    }
-    if (menuMode !== null) {
-      waveNav.pushSample(sample);
-      return;
-    }
-
-    const gMag = Math.hypot(sample.gyro[0], sample.gyro[1], sample.gyro[2]);
-    if (game.phase === 'rally' && game.lastHitter === 'ai') {
-      if (gMag > game.approachMaxGyro) game.approachMaxGyro = gMag;
-      const d = Math.hypot(game.ballPos.x - player.x, game.ballPos.z - player.z);
-      if (d < game.approachMinDist) game.approachMinDist = d;
-    }
-
-    const stroke = classifier.push(sample);
-    if (stroke) {
-      executePlayerStroke(stroke);
-    }
+    handleImuSample(sample, false);
   },
   onButton({ deviceId, button, action }) {
     if (action !== 'down') return;
@@ -1433,7 +1626,405 @@ const bridge = new MotionBridgeClient({
   },
 });
 
+// ==================== UNIFIED 100Hz IMU PIPELINE (WALK vs WAVE DECOUPLING) ====================
+
+function handleImuSample(sample, isSim = false) {
+  const now = performance.now();
+  const wf = walkClassifier.push(sample);
+  poseTracker.update(sample);
+
+  let swingFiredThisSample = false;
+  if (wf) {
+    footwork.latest = wf;
+    footwork.lastSampleMs = now;
+    footwork.walkIntensity = wf.walkIntensity;
+    footwork.roll = wf.roll;
+    footwork.pitch = wf.pitch;
+
+    // Split-step bonus detection in Footwork PRO mode (ignore continuous sprint-jog vertical bounces!)
+    if (
+      wf.splitStepEvent &&
+      wf.state !== 'running' &&
+      !(isSim && game.simMode === 'jog') &&
+      game.footworkMode === 'footwork' &&
+      menuMode === null
+    ) {
+      triggerFootworkSplitStep(isSim ? 'sim' : 'imu');
+    }
+  }
+
+  // Zero false swings while walking / jogging / natural 2:1 arm-swing walking / sustained hand-waving:
+  // Guard BEFORE calling classifier.push(sample) so heel strikes and 2:1 arm swings NEVER fire a racket swing!
+  const walkGuardActive = Boolean(wf) && (
+    (wf.harmonicLock2to1 && wf.gMag < 480) ||
+    ((wf.isWalking || wf.stepEvent || wf.splitStepEvent || wf.isolatedHeelJerk >= 7.5) && wf.gMag < 440) ||
+    (wf.isWaving && wf.gMag < 680)
+  );
+
+  // Allow test-swings right on Step 1 Grip Check so user can feel forehand/backhand swing immediately!
+  if (menuMode === 'grip') {
+    if (!walkGuardActive) {
+      const testStroke = classifier.push(sample);
+      if (testStroke) {
+        swingFiredThisSample = true;
+        player.triggerSwing(testStroke.label, testStroke.color);
+        sfx.ensure();
+        sfx.racketHit({ power: 0.45, spin: testStroke.spin });
+      }
+    } else if (classifier.state === 'tracking_peak') {
+      classifier.state = 'idle';
+      classifier.peakMag = 0;
+    }
+    pushScopeSample(wf, swingFiredThisSample);
+    return;
+  }
+
+  if (menuMode !== null) {
+    if (!isSim) waveNav.pushSample(sample);
+    pushScopeSample(wf, false);
+    return;
+  }
+
+  const gMag = Math.hypot(sample.gyro[0], sample.gyro[1], sample.gyro[2]);
+  if (game.phase === 'rally' && game.lastHitter === 'ai') {
+    if (gMag > game.approachMaxGyro) game.approachMaxGyro = gMag;
+    const d = Math.hypot(game.ballPos.x - player.x, game.ballPos.z - player.z);
+    if (d < game.approachMinDist) game.approachMinDist = d;
+  }
+
+  if (walkGuardActive) {
+    if (classifier.state === 'tracking_peak') {
+      classifier.state = 'idle';
+      classifier.peakMag = 0;
+    }
+    if (gMag >= 240) footwork.guardBlockedSwings++;
+  } else {
+    const stroke = classifier.push(sample);
+    if (stroke) {
+      swingFiredThisSample = true;
+      executePlayerStroke(stroke);
+    }
+  }
+
+  pushScopeSample(wf, swingFiredThisSample);
+}
+
+function pushScopeSample(wf, swingFired = false) {
+  if (!wf) return;
+  const flash = swingFired || footwork.pendingSwingFlash;
+  footwork.pendingSwingFlash = false;
+  footwork.scopeBuf.push({
+    aVert: wf.aVert,
+    gMag: wf.gMag,
+    step: Boolean(wf.stepEvent),
+    split: Boolean(wf.splitStepEvent),
+    swing: flash,
+  });
+  if (footwork.scopeBuf.length > footwork.scopeMax) {
+    footwork.scopeBuf.shift();
+  }
+}
+
+// ==================== BUILT-IN 100Hz SYNTHETIC IMU TESTBENCH ====================
+
+const simImu = new SyntheticWalkWaveIMU((sample) => {
+  // Enforce strictly increasing deviceMs so no 100Hz sample is dropped on timer jitter
+  const devMs = Math.max(footwork.lastSimDeviceMs + 10, sample.deviceMs);
+  footwork.lastSimDeviceMs = devMs;
+  handleImuSample({ ...sample, deviceMs: devMs }, true);
+});
+
+function setSimButtonHighlight(mode) {
+  if (!fwSimButtonsEl) return;
+  fwSimButtonsEl.querySelectorAll('.fw-sim-btn').forEach((btn) => {
+    const m = btn.dataset.sim;
+    const isOneShot = m === 'split_step' || m === 'forehand';
+    btn.classList.toggle('active', !isOneShot && m === mode);
+  });
+}
+
+function startSimIfNeeded(defaultMode = 'idle') {
+  if (!game.simActive) {
+    game.simActive = true;
+    footwork.lastSimDeviceMs = 0;
+    walkClassifier.prevDeviceMs = null;
+    poseTracker.prevTimeMs = null;
+    classifier.reset();
+    simImu.setMode(defaultMode);
+    simImu.setTilt(
+      parseFloat(fwTiltRollInput?.value || '0') || 0,
+      parseFloat(fwTiltPitchInput?.value || '0') || 0
+    );
+    simImu.start();
+  }
+}
+
+function stopSimMode() {
+  simImu.stop();
+  game.simActive = false;
+  game.simMode = 'off';
+  walkClassifier.prevDeviceMs = null;
+  poseTracker.prevTimeMs = null;
+  footwork.walkIntensity = 0;
+  footwork.roll = 0;
+  footwork.pitch = 0;
+  setSimButtonHighlight('off');
+}
+
+function setDrawerOpen(open) {
+  footwork.drawerOpen = Boolean(open);
+  if (footworkDrawerEl) footworkDrawerEl.hidden = !footwork.drawerOpen;
+  if (btnScopeToggle) btnScopeToggle.classList.toggle('open', footwork.drawerOpen);
+}
+
+function updateFootworkHUD(now) {
+  const isPro = game.footworkMode === 'footwork';
+  const splitActive = isPro && now < footwork.splitBoostUntil;
+  const wf = footwork.latest;
+  const liveFresh = now - footwork.lastSampleMs < 600;
+  const spd = footwork.currentMaxSpeed;
+
+  // Compact telemetry card footwork strip
+  if (fwHudRow) {
+    fwHudRow.hidden = false;
+    if (fwHudStateEl) {
+      fwHudStateEl.textContent = isPro
+        ? `${shortWalkStateZh(liveFresh ? wf : null)} · ${spd.toFixed(1)} m/s`
+        : '经典自动跑位 · 7.6 m/s';
+    }
+    if (fwHudBarFill) {
+      const pct = isPro
+        ? Math.max(12, Math.min(100, ((spd - 2.0) / 8.5) * 100))
+        : 76;
+      fwHudBarFill.style.width = `${pct.toFixed(0)}%`;
+      fwHudBarFill.classList.toggle('boost', splitActive);
+    }
+    if (fwHudSplitBadge) {
+      fwHudSplitBadge.hidden = !splitActive;
+    }
+  }
+
+  // Throttle drawer pill DOM updates (~15 Hz)
+  if (!footwork.drawerOpen || now - footwork.lastHudUpdateMs < 65) return;
+  footwork.lastHudUpdateMs = now;
+
+  if (fwSourcePill) {
+    if (game.simActive) {
+      fwSourcePill.textContent = '仿真 100Hz';
+      fwSourcePill.className = 'fw-source-pill sim';
+    } else if (game.streamingLive) {
+      fwSourcePill.textContent = `真机 ${game.hz || 100}Hz`;
+      fwSourcePill.className = 'fw-source-pill live';
+    } else {
+      fwSourcePill.textContent = '待机 / 键盘';
+      fwSourcePill.className = 'fw-source-pill';
+    }
+  }
+
+  const stText = liveFresh ? shortWalkStateZh(wf) : '静立';
+  if (fwPillState) {
+    fwPillState.textContent = stText;
+    fwPillState.className = 'fw-pill state' + (
+      !liveFresh || !wf ? '' :
+      wf.state === 'swing' || wf.state === 'walk_and_swing' ? ' swing' :
+      wf.state === 'waving' ? ' waving' :
+      wf.isWalking ? ' walking' : ''
+    );
+  }
+  if (fwPillSpm) fwPillSpm.textContent = `${liveFresh && wf ? wf.walkCadenceSpm : 0} SPM`;
+  if (fwPillGvar) fwPillGvar.textContent = `GVAR ${liveFresh && wf ? wf.gvar : 0}`;
+  if (fwPillLock) {
+    const locked = Boolean(liveFresh && wf && wf.harmonicLock2to1);
+    fwPillLock.textContent = locked ? '2:1 锁相: ON' : '2:1 锁相: OFF';
+    fwPillLock.classList.toggle('on', locked);
+  }
+  if (fwPillJerk) fwPillJerk.textContent = `Jerk ${liveFresh && wf ? wf.heelJerkPeak.toFixed(1) : '0.0'}`;
+  if (fwPillSpeed) fwPillSpeed.textContent = `${spd.toFixed(1)} m/s${splitActive ? ' ⚡' : ''}`;
+}
+
+function renderFootworkOscilloscope() {
+  if (!footwork.drawerOpen || !fwScopeCanvas) return;
+  const rect = fwScopeCanvas.getBoundingClientRect();
+  if (rect.width < 10 || rect.height < 10) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(rect.width * dpr);
+  const h = Math.round(rect.height * dpr);
+  if (fwScopeCanvas.width !== w || fwScopeCanvas.height !== h) {
+    fwScopeCanvas.width = w;
+    fwScopeCanvas.height = h;
+  }
+  const ctx = fwScopeCanvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  const W = rect.width;
+  const H = rect.height;
+  const midY = H * 0.56;
+
+  ctx.fillStyle = '#040d18';
+  ctx.fillRect(0, 0, W, H);
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(148, 197, 255, 0.11)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, midY); ctx.lineTo(W, midY);
+  ctx.moveTo(0, midY - H * 0.30); ctx.lineTo(W, midY - H * 0.30);
+  ctx.moveTo(0, midY + H * 0.30); ctx.lineTo(W, midY + H * 0.30);
+  for (let gx = W * 0.25; gx < W; gx += W * 0.25) {
+    ctx.moveTo(gx, 0); ctx.lineTo(gx, H);
+  }
+  ctx.stroke();
+
+  const buf = footwork.scopeBuf;
+  const n = buf.length;
+  if (n >= 2) {
+    const stepX = W / Math.max(1, footwork.scopeMax - 1);
+    const xOffset = W - (n - 1) * stepX;
+
+    // 1. Event vertical markers (amber ticks = steps/split-steps, red flash = swings)
+    for (let i = 0; i < n; i++) {
+      const s = buf[i];
+      const x = xOffset + i * stepX;
+      if (s.swing) {
+        ctx.fillStyle = 'rgba(255, 82, 82, 0.34)';
+        ctx.fillRect(x - 3, 0, 6, H);
+        ctx.strokeStyle = '#ff5a5f';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x, 0); ctx.lineTo(x, H);
+        ctx.stroke();
+      }
+      if (s.split) {
+        ctx.fillStyle = 'rgba(255, 213, 79, 0.28)';
+        ctx.fillRect(x - 2.5, 0, 5, H);
+        ctx.strokeStyle = '#ffd54f';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(x, 0); ctx.lineTo(x, H);
+        ctx.stroke();
+      } else if (s.step) {
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(x, H - 22); ctx.lineTo(x, H);
+        ctx.stroke();
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(x, H - 22, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 2. Green trace: World aVert (g) mapped [-1.2g .. +1.2g] around midY
+    ctx.strokeStyle = '#34f5a8';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = xOffset + i * stepX;
+      const y = Math.max(4, Math.min(H - 4, midY - (buf[i].aVert / 1.15) * (H * 0.40)));
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // 3. Cyan trace: |gyro| / 400 plotted upward from baseline
+    ctx.strokeStyle = '#38e8ff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = xOffset + i * stepX;
+      const gNorm = Math.min(2.6, buf[i].gMag / 400);
+      const y = Math.max(4, Math.min(H - 4, (H - 8) - gNorm * (H * 0.34)));
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = 'rgba(169, 196, 220, 0.55)';
+    ctx.font = '600 11px -apple-system, sans-serif';
+    ctx.fillText('连接 StickS3 或点击下方仿真按钮查看 100Hz 实时波形…', 10, H * 0.54);
+  }
+
+  ctx.restore();
+}
+
 // ==================== CONTROLS & KEYBOARD FALLBACK ====================
+
+btnFootworkMode?.addEventListener('click', () => {
+  sfx.ensure();
+  setFootworkMode(game.footworkMode === 'footwork' ? 'auto' : 'footwork', true);
+});
+
+footworkModeCardsEl?.addEventListener('click', (e) => {
+  const card = e.target.closest('.fw-mode-card');
+  if (!card) return;
+  sfx.ensure();
+  setFootworkMode(card.dataset.fw, false);
+});
+
+btnScopeToggle?.addEventListener('click', () => {
+  sfx.ensure();
+  setDrawerOpen(!footwork.drawerOpen);
+});
+
+btnDrawerClose?.addEventListener('click', () => {
+  setDrawerOpen(false);
+});
+
+fwSimButtonsEl?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.fw-sim-btn');
+  if (!btn) return;
+  sfx.ensure();
+  const mode = btn.dataset.sim;
+  if (mode === 'off') {
+    stopSimMode();
+    return;
+  }
+  if (mode === 'split_step') {
+    startSimIfNeeded('idle');
+    simImu.triggerOneShot('split_step');
+    return;
+  }
+  if (mode === 'forehand') {
+    startSimIfNeeded('idle');
+    // If on player's own serve_ready, auto-toss and hit cleanly!
+    if (menuMode === null && game.phase === 'serve_ready' && game.server === 'you') {
+      triggerPlayerServeToss();
+      setTimeout(() => {
+        if (game.simActive) simImu.triggerOneShot('forehand');
+      }, 480);
+    } else {
+      simImu.triggerOneShot('forehand');
+    }
+    return;
+  }
+  startSimIfNeeded(mode);
+  game.simMode = mode;
+  simImu.setMode(mode);
+  setSimButtonHighlight(mode);
+});
+
+function syncSimTiltFromSliders() {
+  const roll = parseFloat(fwTiltRollInput?.value || '0') || 0;
+  const pitch = parseFloat(fwTiltPitchInput?.value || '0') || 0;
+  if (fwTiltRollVal) fwTiltRollVal.textContent = roll.toFixed(2);
+  if (fwTiltPitchVal) fwTiltPitchVal.textContent = pitch.toFixed(2);
+  simImu.setTilt(roll, pitch);
+  if (!game.simActive && !game.streamingLive) {
+    footwork.roll = roll;
+    footwork.pitch = pitch;
+  }
+}
+
+fwTiltRollInput?.addEventListener('input', syncSimTiltFromSliders);
+fwTiltPitchInput?.addEventListener('input', syncSimTiltFromSliders);
+btnFwTiltReset?.addEventListener('click', () => {
+  if (fwTiltRollInput) fwTiltRollInput.value = '0';
+  if (fwTiltPitchInput) fwTiltPitchInput.value = '0';
+  syncSimTiltFromSliders();
+});
 
 btnGripConfirm?.addEventListener('click', () => {
   confirmGripAndProceed();
@@ -1456,7 +2047,8 @@ btnMute.addEventListener('click', () => {
 
 btnRecenter.addEventListener('click', () => {
   poseTracker.recenter();
-  showCallout('已回正', '', 700);
+  walkClassifier.calibrateGrip?.();
+  showCallout('已回正 & 校准握姿', '', 800);
 });
 
 btnMenu?.addEventListener('click', () => {
@@ -1492,10 +2084,29 @@ function synthStroke(label) {
   };
 }
 
+const MOVE_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+]);
+
+window.addEventListener('keyup', (e) => {
+  keysHeld.delete(e.code);
+});
+
+window.addEventListener('blur', () => {
+  keysHeld.clear();
+});
+
 window.addEventListener('keydown', (e) => {
+  if (menuMode === null && game.footworkMode === 'footwork' && MOVE_KEYS.has(e.code)) {
+    e.preventDefault();
+    keysHeld.add(e.code);
+    return;
+  }
   if (e.repeat) return;
   sfx.ensure();
   if (menuMode !== null) {
+    keysHeld.clear();
     if (e.code === 'ArrowRight' || e.code === 'ArrowDown') {
       e.preventDefault();
       stepMenuByDelta(1);
@@ -1513,7 +2124,13 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Escape') {
     e.preventDefault();
+    keysHeld.clear();
     openMenu('pause');
+    return;
+  }
+  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && game.footworkMode === 'footwork') {
+    e.preventDefault();
+    triggerFootworkSplitStep('keyboard');
     return;
   }
   if (e.code === 'Space') {
@@ -1527,12 +2144,13 @@ window.addEventListener('keydown', (e) => {
     executePlayerStroke(synthStroke('FH_TOPSPIN'));
   } else if (e.key === 'e' || e.key === 'E') {
     executePlayerStroke(synthStroke('BH_SLICE'));
-  } else if (e.key === 'd' || e.key === 'D') {
+  } else if ((e.key === 'd' || e.key === 'D') && game.footworkMode === 'auto') {
     executePlayerStroke(synthStroke('FH_DTL'));
   } else if (e.key === 'r' || e.key === 'R') {
     if (game.streamingLive) {
       poseTracker.recenter();
-      showCallout('已回正', '', 700);
+      walkClassifier.calibrateGrip?.();
+      showCallout('已回正 & 校准握姿', '', 800);
     } else {
       executePlayerStroke(synthStroke('SMASH'));
     }
@@ -1555,12 +2173,17 @@ function animate(now) {
   // - Arm & torso position use 100% Yaw-free gravity Tilt + vertical lift (NEVER flips left/right!)
   // - Racket uses clamped orientation (exact gravity tilt + bounded yaw) so it never wraps 180° behind back!
   const inGripCheck = menuMode === 'grip';
+  const liveVisualActive = game.streamingLive || game.simActive;
+  const effWalkVisual = game.footworkMode === 'footwork'
+    ? Math.max(footwork.walkIntensity, now < footwork.holdoverUntil ? footwork.holdoverIntensity : 0)
+    : 0;
   player.update(
     dt,
-    game.streamingLive ? poseTracker.getClampedOrientation(1.25) : null,
+    liveVisualActive ? poseTracker.getClampedOrientation(1.25) : null,
     inGripCheck ? 0.95 : 0.65,
-    game.streamingLive ? poseTracker.liftOffset : 0,
-    game.streamingLive ? poseTracker.tiltOrientation : null
+    liveVisualActive ? poseTracker.liftOffset : 0,
+    liveVisualActive ? poseTracker.tiltOrientation : null,
+    effWalkVisual
   );
   opponent.update(dt, null);
 
@@ -1576,10 +2199,14 @@ function animate(now) {
     stadium.updateCameraGoal(player.x, player.z, game.ballPos, game.phase === 'rally');
   }
   stadium.render(dt);
+
+  updateFootworkHUD(now);
+  renderFootworkOscilloscope();
 }
 
-// Boot Match Wizard (Step 1: Close-Up Grip Check -> Step 2: Difficulty -> Live Match!)
+// Boot Match Wizard (Step 1: Close-Up Grip Check -> Step 2: Difficulty & Footwork -> Live Match!)
 setDifficulty('pro', false);
+setFootworkMode(game.footworkMode, false);
 updateScoreboard();
 setupNextPoint();
 renderRemoteMenu();

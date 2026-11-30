@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VoiceStick Games · 体感游戏大厅</title>
+  <link rel="stylesheet" href="./shared/game-shell.css" />
   <link rel="stylesheet" href="./shared/lobby.css" />
 </head>
 <body>
@@ -20,16 +21,54 @@
         </div>
         <div>
           <h1 class="brand-title">VOICESTICK GAMES</h1>
-          <p class="brand-sub">6 轴体感网页游戏大厅</p>
+          <p class="brand-sub">6 轴体感网页游戏大厅 · 支持客厅体感鼠标与任意握姿校准</p>
         </div>
       </div>
 
-      <div class="status-pill" id="status-pill">
-        <span class="dot" id="status-dot"></span>
-        <span id="status-text">正在连接本机 VoiceStick…</span>
+      <div class="navbar-actions">
+        <button class="remote-pill" id="btn-air-mouse" type="button" title="开启后可用 VoiceStick 陀螺仪当客厅空中鼠标选游戏，关闭立刻交还语音输入">
+          <span class="dot" id="air-mouse-dot"></span>
+          <span id="air-mouse-text">🖱 客厅体感鼠标：关</span>
+        </button>
+        <button class="remote-pill" id="btn-air-tune" type="button" title="实时微调体感鼠标左右/上下灵敏度与查看角速度">
+          ⚙ 手感调优
+        </button>
+        <button class="remote-pill" id="btn-lobby-calib" type="button" title="任意握姿 2 步校准（充电口朝哪都行，全站通用）">
+          🎯 任意握姿校准
+        </button>
+        <div class="status-pill" id="status-pill">
+          <span class="dot" id="status-dot"></span>
+          <span id="status-text">正在连接本机 VoiceStick…</span>
+        </div>
       </div>
     </div>
   </header>
+
+  <aside class="tune-drawer" id="tune-drawer" hidden>
+    <div class="tune-head">
+      <strong>🖱 体感鼠标手感调优（1:1 角度映射 + 1-Euro 零延迟滤波）</strong>
+      <button class="tune-close" id="btn-tune-close" type="button">✕</button>
+    </div>
+    <div class="tune-presets">
+      <button class="tune-chip" data-preset="precise" type="button">精准稳控</button>
+      <button class="tune-chip active" data-preset="balanced" type="button">跟手 · 推荐</button>
+      <button class="tune-chip" data-preset="agile" type="button">疾速灵敏</button>
+      <button class="tune-chip warn" id="btn-reset-grip" type="button">↺ 重置握姿矩阵</button>
+    </div>
+    <div class="tune-sliders">
+      <label>左右灵敏度 <strong id="tune-x-val">34</strong> px/°
+        <input id="tune-x" type="range" min="12" max="72" step="1" value="34" />
+      </label>
+      <label>上下灵敏度 <strong id="tune-y-val">25</strong> px/°
+        <input id="tune-y" type="range" min="10" max="60" step="1" value="25" />
+      </label>
+    </div>
+    <div class="tune-checks">
+      <label><input id="tune-inv-x" type="checkbox" /> 左右反转</label>
+      <label><input id="tune-inv-y" type="checkbox" /> 上下反转</label>
+      <span class="tune-live" id="tune-live">实时: Yaw 0°/s · Pitch 0°/s · 0Hz</span>
+    </div>
+  </aside>
 
   <div class="page">
     <div class="banner warn" id="browser-banner" hidden></div>
@@ -51,8 +90,17 @@
 
     <div class="section-heading">
       <h2>精选游戏库</h2>
-      <span>推荐 Chrome / Edge · 开放本机 WebSocket 接口</span>
+      <span>推荐 Chrome / Edge · 开放本机 WebSocket 接口 · 无设备也可键盘/鼠标直玩</span>
     </div>
+
+    <nav class="category-bar" id="category-bar" aria-label="游戏分类">
+      <button class="cat-pill active" data-cat="all" type="button">全部游戏</button>
+      <button class="cat-pill" data-cat="footwork" type="button">步法升级与实验</button>
+      <button class="cat-pill" data-cat="action" type="button">单手挥击 / 球类</button>
+      <button class="cat-pill" data-cat="release" type="button">蓄力与释放</button>
+      <button class="cat-pill" data-cat="tilt" type="button">零漂移倾角与派对</button>
+      <button class="cat-pill" data-cat="rhythm" type="button">节奏 / 双持与双人 PK</button>
+    </nav>
 
     <main class="games-grid" id="games-grid"></main>
 
@@ -66,6 +114,15 @@
     </footer>
   </div>
 
+  <script>
+    if (window.location.protocol === 'file:') {
+      const b = document.getElementById('browser-banner');
+      if (b) {
+        b.hidden = false;
+        b.innerHTML = '<div><strong>检测到 file:// 协议直接打开，浏览器会因 CORS 策略拦截 ES 模块脚本</strong><br/>请通过本地 HTTP 地址访问：<code>http://127.0.0.1:8788/</code>（或在目录运行 <code>./start-server.command</code> / <code>python3 -m http.server 8788</code>）。</div>';
+      }
+    }
+  </script>
   <script type="module" src="./shared/lobby.js"></script>
 </body>
 </html>

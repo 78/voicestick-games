@@ -1,4 +1,6 @@
 import { VoiceStickMotionClient, DEFAULT_WS_URL, detectBrowserSupport } from './motion-sdk.js';
+import { AirMouseController } from './air-mouse.js';
+import { SixAxisTracker, TriadCalibrationWizard, SoundFX } from './game-shell.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -12,11 +14,172 @@ const deviceTitle = $('device-title');
 const deviceDesc = $('device-desc');
 const deviceChips = $('device-chips');
 const gamesGrid = $('games-grid');
+const categoryBar = $('category-bar');
+const btnAirMouse = $('btn-air-mouse');
+const airMouseDot = $('air-mouse-dot');
+const airMouseText = $('air-mouse-text');
+const btnLobbyCalib = $('btn-lobby-calib');
+const btnAirTune = $('btn-air-tune');
+const tuneDrawer = $('tune-drawer');
+const btnTuneClose = $('btn-tune-close');
+const btnResetGrip = $('btn-reset-grip');
+const tuneX = $('tune-x');
+const tuneY = $('tune-y');
+const tuneXVal = $('tune-x-val');
+const tuneYVal = $('tune-y-val');
+const tuneInvX = $('tune-inv-x');
+const tuneInvY = $('tune-inv-y');
+const tuneLive = $('tune-live');
 
 let catalog = null;
 let devices = [];
 let bridge = null;
 let lastGamesRenderKey = '';
+let activeCategory = 'all';
+let airMouseActive = false;
+let lobbySampleCount = 0;
+let lobbyHz = 0;
+let lobbyHzAt = performance.now();
+
+const sfx = new SoundFX();
+const tracker = new SixAxisTracker();
+const airMouse = new AirMouseController({
+  autoScroll: true,
+  onClick: () => { sfx.chime(6); return true; },
+  onSecondary: () => { sfx.tone({ freq: 520, duration: 0.08, gain: 0.1 }); airMouse.center(); return false; },
+});
+const calibWizard = new TriadCalibrationWizard({
+  sfx,
+  onComplete: (matrix) => {
+    tracker.setGripMatrix(matrix, true);
+    airMouse.center();
+    showLobbyToast('🎯 任意握姿 3D 校准已保存（大厅空中鼠标 + 全部 19 款游戏已同步）');
+  },
+});
+
+let toastEl = null;
+let toastTimer = null;
+function showLobbyToast(text) {
+  if (!toastEl) {
+    toastEl = document.createElement('div');
+    toastEl.className = 'vs-toast';
+    document.body.appendChild(toastEl);
+  }
+  toastEl.textContent = text;
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { if (toastEl) toastEl.hidden = true; }, 2200);
+}
+
+function setAirMouseMode(enable, { persist = true } = {}) {
+  airMouseActive = Boolean(enable);
+  airMouse.setEnabled(airMouseActive);
+  if (airMouseDot) airMouseDot.className = 'dot ' + (airMouseActive ? 'live' : '');
+  if (airMouseText) airMouseText.textContent = airMouseActive ? '🖱 客厅体感鼠标：开（语音键点击 / 侧键回中）' : '🖱 客厅体感鼠标：关';
+  if (btnAirMouse) btnAirMouse.classList.toggle('active', airMouseActive);
+  if (persist) {
+    try { localStorage.setItem('voicestick_lobby_airmouse', airMouseActive ? '1' : '0'); } catch {}
+  }
+  if (bridge?.authorized) {
+    if (airMouseActive) {
+      if (devices.length > 0) {
+        bridge.assignRoles(['racket'], { racket: devices[0].id });
+      } else {
+        bridge.requestRoles(['racket'], { swingToJoin: false });
+      }
+    } else {
+      bridge.release();
+    }
+  }
+  renderDevices();
+}
+
+if (btnAirMouse) {
+  btnAirMouse.addEventListener('click', () => {
+    sfx.ensure();
+    setAirMouseMode(!airMouseActive);
+    showLobbyToast(
+      airMouseActive
+        ? '🖱 已开启客厅体感鼠标：手腕指向选游戏，语音键点击，侧键回中'
+        : '🎙 已关闭体感鼠标，VoiceStick 已交还系统语音输入'
+    );
+  });
+}
+
+if (btnLobbyCalib) {
+  btnLobbyCalib.addEventListener('click', () => {
+    sfx.ensure();
+    if (!airMouseActive) setAirMouseMode(true, { persist: false });
+    calibWizard.show();
+  });
+}
+
+function syncTuneUI() {
+  if (tuneX) tuneX.value = String(Math.round(airMouse.pxPerDegX));
+  if (tuneY) tuneY.value = String(Math.round(airMouse.pxPerDegY));
+  if (tuneXVal) tuneXVal.textContent = String(Math.round(airMouse.pxPerDegX));
+  if (tuneYVal) tuneYVal.textContent = String(Math.round(airMouse.pxPerDegY));
+  if (tuneInvX) tuneInvX.checked = airMouse.invertX;
+  if (tuneInvY) tuneInvY.checked = airMouse.invertY;
+}
+syncTuneUI();
+
+if (btnAirTune && tuneDrawer) {
+  btnAirTune.addEventListener('click', () => {
+    tuneDrawer.hidden = !tuneDrawer.hidden;
+    syncTuneUI();
+  });
+}
+if (btnTuneClose && tuneDrawer) {
+  btnTuneClose.addEventListener('click', () => { tuneDrawer.hidden = true; });
+}
+if (tuneDrawer) {
+  tuneDrawer.querySelectorAll('.tune-chip[data-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      airMouse.applyPreset(btn.dataset.preset);
+      tuneDrawer.querySelectorAll('.tune-chip[data-preset]').forEach((b) => b.classList.toggle('active', b === btn));
+      syncTuneUI();
+      showLobbyToast(`⚙ 已切换为「${btn.textContent}」手感`);
+    });
+  });
+}
+if (tuneX) {
+  tuneX.addEventListener('input', () => {
+    airMouse.setConfig({ pxPerDegX: Number(tuneX.value) });
+    if (tuneXVal) tuneXVal.textContent = tuneX.value;
+  });
+}
+if (tuneY) {
+  tuneY.addEventListener('input', () => {
+    airMouse.setConfig({ pxPerDegY: Number(tuneY.value) });
+    if (tuneYVal) tuneYVal.textContent = tuneY.value;
+  });
+}
+if (tuneInvX) {
+  tuneInvX.addEventListener('change', () => airMouse.setConfig({ invertX: tuneInvX.checked }));
+}
+if (tuneInvY) {
+  tuneInvY.addEventListener('change', () => airMouse.setConfig({ invertY: tuneInvY.checked }));
+}
+if (btnResetGrip) {
+  btnResetGrip.addEventListener('click', () => {
+    tracker.clearCalibration();
+    airMouse.center();
+    showLobbyToast('↺ 已重置握姿矩阵为默认（遥控器前指 / 竖握均自适应）');
+  });
+}
+
+if (categoryBar) {
+  categoryBar.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('.cat-pill');
+    if (!btn) return;
+    activeCategory = btn.dataset.cat || 'all';
+    categoryBar.querySelectorAll('.cat-pill').forEach((el) => {
+      el.classList.toggle('active', el === btn);
+    });
+    renderGames();
+  });
+}
 
 function renderBrowserWarning() {
   const browser = detectBrowserSupport();
@@ -35,7 +198,7 @@ function renderDevices() {
   deviceChips.innerHTML = '';
   if (!bridge?.authorized) {
     deviceTitle.textContent = '等待连接本机 VoiceStick App';
-    deviceDesc.textContent = '仅支持带 6 轴陀螺仪的 VoiceStick（如 StickS3）。在大厅界面设备默认仍保持语音输入功能，进入具体游戏后才接管体感。';
+    deviceDesc.textContent = '支持 6 轴 VoiceStick（如 StickS3）。无设备时全部 19 款游戏均支持键盘/鼠标直接试玩。';
     const chip = document.createElement('span');
     chip.className = 'device-chip empty';
     chip.textContent = '未连接';
@@ -45,7 +208,7 @@ function renderDevices() {
 
   if (devices.length === 0) {
     deviceTitle.textContent = '尚未检测到 6 轴体感设备';
-    deviceDesc.textContent = '请确认 StickS3（或其他 6 轴 VoiceStick）已开机并蓝牙连接到 VoiceStick 桌面端。无设备时也可先用键盘试玩网球。';
+    deviceDesc.textContent = '请确认 StickS3 已开机并蓝牙连上桌面端。无设备时全部游戏均可直接用键盘/鼠标试玩。';
     const chip = document.createElement('span');
     chip.className = 'device-chip empty';
     chip.textContent = '0 台 6 轴设备';
@@ -54,7 +217,9 @@ function renderDevices() {
   }
 
   deviceTitle.textContent = `已检测到 ${devices.length} 台 6 轴设备就绪`;
-  deviceDesc.textContent = '当前设备仍处于语音输入模式，点击下方游戏后才会按需申请 1 台或 2 台设备接管。';
+  deviceDesc.textContent = airMouseActive
+    ? '🖱 客厅体感鼠标已激活：手腕控制光标，边缘自动滚屏，语音键点击，侧键回中；点右上角可随时交还语音输入。'
+    : '当前设备默认保持系统语音输入；点击右上角「🖱 客厅体感鼠标」即可用陀螺仪隔空遥控选游戏，或直接点击进入游戏。';
   for (const dev of devices) {
     const chip = document.createElement('span');
     chip.className = 'device-chip';
@@ -65,11 +230,14 @@ function renderDevices() {
 
 function renderGames() {
   if (!catalog) return;
-  const renderKey = `${devices.length}:${catalog.games.length}`;
+  const renderKey = `${devices.length}:${catalog.games.length}:${activeCategory}`;
   if (renderKey === lastGamesRenderKey) return;
   lastGamesRenderKey = renderKey;
   gamesGrid.innerHTML = '';
-  for (const g of catalog.games) {
+  const list = activeCategory === 'all'
+    ? catalog.games
+    : catalog.games.filter((g) => g.category === activeCategory);
+  for (const g of list) {
     const card = document.createElement('article');
     card.className = `game-card ${g.playable ? 'playable' : 'coming-soon'}`;
     card.style.setProperty('--card-accent', g.accent || '#66c0f4');
@@ -77,7 +245,7 @@ function renderGames() {
     const enoughDevices = devices.length >= g.devicesRequired;
     const reqText = g.devicesRequired === 2
       ? (enoughDevices ? '● 2 台设备就绪（左/右手）' : '需要 2 台 6 轴设备')
-      : (enoughDevices ? '● 1 台设备就绪' : '需 1 台 6 轴设备');
+      : (enoughDevices ? '● 1 台设备就绪' : '1 台设备 / 键鼠可玩');
 
     const posterTag = g.playable ? 'a' : 'div';
     const posterHref = g.playable ? ` href="${g.url}"` : '';
@@ -148,7 +316,7 @@ function setStatus(state, label) {
       authBanner.hidden = false;
       authBanner.className = 'banner warn';
       authBannerText.innerHTML =
-        '<strong>未检测到本机 VoiceStick 桌面端：</strong>请先启动电脑上的 VoiceStick App（0.5.0+），或直接进入网球使用键盘试玩。';
+        '<strong>未检测到本机 VoiceStick 桌面端：</strong>请启动电脑上的 VoiceStick App（0.5.0+），或直接点击下方任意游戏用键盘/鼠标畅玩。';
       authRetryBtn.hidden = false;
     } else {
       authBanner.hidden = true;
@@ -156,8 +324,6 @@ function setStatus(state, label) {
   } else if (state === 'connected') {
     authBanner.hidden = true;
   }
-  // Keep any visible disconnect/auth banner steady during silent reconnect ticks
-  // ('connecting' / 'handshaking') so the page never jumps up and down.
 }
 
 authRetryBtn.addEventListener('click', () => {
@@ -177,11 +343,16 @@ async function boot() {
 
   const params = new URLSearchParams(window.location.search);
   const wsUrl = params.get('ws') || catalog.wsUrl || DEFAULT_WS_URL;
+  const savedRemote = (() => {
+    try { return localStorage.getItem('voicestick_lobby_airmouse') === '1'; } catch { return false; }
+  })();
+  const wantRemoteOnBoot = params.get('remote') === '1' || savedRemote;
 
-  // Passive mode in Lobby: observe 6-axis device availability without seizing voice input!
   bridge = new VoiceStickMotionClient({
     wsUrl,
     passive: true,
+    roles: [],
+    swingToJoin: false,
     onStatus(state, label) {
       if (state === 'disconnected' || state === 'auth_denied' || state === 'superseded') {
         devices = [];
@@ -190,10 +361,48 @@ async function boot() {
       renderDevices();
       renderGames();
     },
+    onWelcome() {
+      if (wantRemoteOnBoot) {
+        setAirMouseMode(true, { persist: false });
+      }
+    },
     onRoster(roster) {
       devices = Array.isArray(roster.devices) ? roster.devices : [];
+      if (airMouseActive && devices.length > 0 && !roster.assignments?.racket) {
+        bridge.assignRoles(['racket'], { racket: devices[0].id });
+      }
       renderDevices();
       renderGames();
+    },
+    onSample(sample) {
+      tracker.update(sample);
+      const now = performance.now();
+      lobbySampleCount++;
+      if (now - lobbyHzAt >= 500) {
+        lobbyHz = Math.round((lobbySampleCount * 1000) / (now - lobbyHzAt));
+        lobbySampleCount = 0;
+        lobbyHzAt = now;
+        if (tuneLive && tuneDrawer && !tuneDrawer.hidden) {
+          tuneLive.textContent = `实时: 左右 ${Math.round(airMouse.telemetry.rawHoriz)}°/s · 上下 ${Math.round(airMouse.telemetry.rawVert)}°/s · dt ${airMouse.telemetry.dtMs}ms · ${lobbyHz}Hz`;
+        }
+      }
+      if (calibWizard.open) {
+        calibWizard.pushTracker(tracker, now);
+        return;
+      }
+      if (airMouseActive) {
+        airMouse.pushTracker(tracker, now);
+      }
+    },
+    onButton(msg) {
+      sfx.ensure();
+      if (calibWizard.open && msg.action === 'down') {
+        if (msg.button === 'primary') { calibWizard.advanceStep(tracker); return; }
+        if (msg.button === 'secondary') { calibWizard.hide(); return; }
+      }
+      if (airMouseActive) {
+        airMouse.pushButton(msg);
+      }
     },
   });
   bridge.connect();

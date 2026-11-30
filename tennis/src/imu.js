@@ -271,7 +271,6 @@ export class MotionBridgeClient {
           } else if (msg.type === 'welcome') {
             this.authorized = true;
             this.onStatus?.('connected', '已连接 VoiceStick');
-            this.requestSwingToJoin(this.desiredRoles);
           } else if (msg.type === 'superseded') {
             this.superseded = true;
             this.connected = false;

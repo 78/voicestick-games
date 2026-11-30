@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>体感飞镖 501 · VoiceStick</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Left Scoreboard HUD -->
+  <div class="vs-hud-box dart-hud" id="hud-panel" hidden>
+    <div class="dart-mode-tag" id="hud-mode">501 COUNTDOWN</div>
+    <div class="dart-main-score" id="hud-score">501</div>
+    <div class="dart-sub-row">
+      <span>第 <strong id="hud-round">1</strong> 轮</span>
+      <span>总镖数 <strong id="hud-thrown">0</strong></span>
+      <span>3镖均分 <strong id="hud-avg">0.0</strong></span>
+    </div>
+    <div class="dart-visit-slots" id="visit-slots">
+      <div class="slot" id="slot-0">-</div>
+      <div class="slot" id="slot-1">-</div>
+      <div class="slot" id="slot-2">-</div>
+    </div>
+    <div class="dart-checkout" id="checkout-hint" hidden></div>
+  </div>
+
+  <!-- Top-right quick controls -->
+  <div class="dart-top-right" id="hud-right" hidden>
+    <button class="vs-btn" id="btn-switch-mode" type="button">⚙ 切换模式</button>
+    <button class="vs-btn" id="btn-restart" type="button">↻ 重开</button>
+  </div>
+
+  <!-- Callout Toast -->
+  <div class="dart-callout" id="dart-callout" hidden></div>
+
+  <!-- Start / End Overlay -->
+  <div class="vs-overlay" id="start-overlay">
+    <div class="vs-card">
+      <div class="dart-kicker">VOICESTICK PRO DARTS ARENA</div>
+      <h1 id="overlay-title">🎯 体感飞镖 501</h1>
+      <p id="overlay-desc">
+        英式酒馆标准分区镖盘（单倍 / 双倍 / 三倍环 / 外红心 25 / 内红心 50）。
+        用真实手腕倾角稳瞄靶心，按住捏稳飞镖，向前轻挥并在高点松手掷出！
+      </p>
+      <div class="vs-pill-group" id="mode-group">
+        <button class="vs-chip active" data-mode="501" type="button">🏆 501 经典减分赛</button>
+        <button class="vs-chip" data-mode="high9" type="button">🔥 9 镖高分冲榜</button>
+      </div>
+      <div class="dart-guide">
+        <div><strong>StickS3 体感</strong><span>手腕 Roll / Pitch 平滑瞄准 → 按住语音键捏稳 → 向前挥腕并松开掷出！</span></div>
+        <div><strong>鼠标 / 键盘</strong><span>鼠标移动（或 WASD）瞄准 → 按住左键或空格对准绿色时机区松开投掷！</span></div>
+      </div>
+      <div class="dart-result-box" id="result-box" hidden></div>
+      <button class="vs-primary-btn" id="btn-start" type="button">开始掷镖 🎯</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

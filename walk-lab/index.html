@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>走动 vs 挥手 100Hz 分类实验室 · VoiceStick Lab</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="lab-shell">
+    <!-- Top Live Classification & Signal Source Bar -->
+    <section class="lab-hero">
+      <div class="verdict-block">
+        <div class="verdict-kicker">
+          <span>100Hz SINGLE-DEVICE BMI270 DSP</span>
+          <span class="source-badge" id="source-badge">● 仿真 100Hz 演示</span>
+        </div>
+        <div class="verdict-main-row">
+          <div class="verdict-state" id="verdict-state">静立待命</div>
+          <span class="verdict-en" id="verdict-en">IDLE</span>
+          <div class="conf-chip">
+            <span>置信度</span>
+            <strong id="verdict-conf">96%</strong>
+          </div>
+          <button class="lab-mini-btn" id="btn-reset-stats" type="button" title="重置步数/挥拍/误触发计数与波形">↺ 重置统计</button>
+        </div>
+      </div>
+
+      <div class="sim-controls-card">
+        <div class="sim-controls-head">
+          <strong>🎛 仿真 IMU 信号源（连上真机 StickS3 后自动切换真机）</strong>
+          <div class="sim-sliders-inline">
+            <label>Roll <input id="sim-roll" type="range" min="-0.8" max="0.8" step="0.02" value="0" /> <span id="sim-roll-val">0.00</span></label>
+            <label>Pitch <input id="sim-pitch" type="range" min="-0.6" max="0.6" step="0.02" value="0" /> <span id="sim-pitch-val">0.00</span></label>
+          </div>
+        </div>
+        <div class="sim-btn-row" id="sim-btn-row">
+          <button class="sim-btn" data-sim="live" type="button">📡 等待真机</button>
+          <button class="sim-btn" data-sim="idle" type="button">🧍 静立</button>
+          <button class="sim-btn" data-sim="walk_hold" type="button">🚶 端持踏步</button>
+          <button class="sim-btn active" data-sim="walk_arm_swing" type="button">🏃 2:1 摆臂走</button>
+          <button class="sim-btn" data-sim="jog" type="button">⚡ 冲刺快跑</button>
+          <button class="sim-btn" data-sim="wave" type="button">👋 原地挥手</button>
+          <button class="sim-btn accent-amber" data-sim="split_step" type="button">🦘 分腿垫步</button>
+          <button class="sim-btn accent-red" data-sim="forehand" type="button">🎾 正手挥拍</button>
+          <button class="sim-btn accent-red" data-sim="backhand" type="button">🎾 反手挥拍</button>
+          <button class="sim-btn accent-cyan" data-sim="walk_and_swing" type="button">🔥 边跑边挥</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main 2-Column Interactive Oscilloscopes + Avatar & Feature Dashboard -->
+    <section class="lab-grid">
+      <!-- Left: Dual Large 60fps Oscilloscopes -->
+      <div class="scopes-col">
+        <article class="lab-card scope-card">
+          <header class="card-head">
+            <div>
+              <h2>示波器 1 · 世界垂直加速度 aVert (g) + 步态带通 + 脚跟冲击</h2>
+              <p class="card-sub">重力解耦 (Yaw-Free Tilt Quat) → 1.2–3.5 Hz 步频滤波 &amp; 8–28 Hz 骨传导脚跟 Jerk</p>
+            </div>
+            <div class="legend-row">
+              <span><i class="dot green"></i>aVert</span>
+              <span><i class="dot cyan"></i>Step BP</span>
+              <span><i class="dot amber"></i>步峰/垫步</span>
+              <span><i class="dot orange"></i>Heel Jerk</span>
+            </div>
+          </header>
+          <div class="canvas-box">
+            <canvas id="scope-accel"></canvas>
+          </div>
+        </article>
+
+        <article class="lab-card scope-card">
+          <header class="card-head">
+            <div>
+              <h2>示波器 2 · 三轴陀螺仪幅值 |ω| (°/s) + 挥拍阈值 + 2:1 谐波锁相</h2>
+              <p class="card-sub">区分「自然摆臂走路 (f_step ≈ 2·f_gyro)」与「原地高速挥手 / 主动挥拍」</p>
+            </div>
+            <div class="harmonic-header-pill" id="harmonic-pill">
+              <span class="hp-badge" id="hp-badge">2:1 LOCK: OFF</span>
+              <span class="hp-freqs" id="hp-freqs">f_step 0.00Hz / f_gyro 0.00Hz</span>
+            </div>
+          </header>
+          <div class="canvas-box">
+            <canvas id="scope-gyro"></canvas>
+          </div>
+        </article>
+      </div>
+
+      <!-- Right: Live Animated Stick-Figure Runner Avatar + Feature Dashboard -->
+      <div class="side-col">
+        <article class="lab-card avatar-card">
+          <header class="card-head compact">
+            <div>
+              <h2>实时体感姿态与步态映射</h2>
+              <p class="card-sub">根据分类器输出实时驱动站立 / 踏步 / 2:1 摆臂 / 快跑 / 挥手 / 垫步 / 挥拍</p>
+            </div>
+            <span class="avatar-pose-pill" id="avatar-pose-pill">Roll 0.00 · Pitch 0.00</span>
+          </header>
+          <div class="avatar-canvas-box">
+            <canvas id="avatar-canvas"></canvas>
+          </div>
+        </article>
+
+        <article class="lab-card features-card">
+          <header class="card-head compact">
+            <h2>核心物理特征仪表盘</h2>
+            <span class="mini-tag" id="hz-readout">100 Hz</span>
+          </header>
+
+          <!-- GVAR Gauge -->
+          <div class="gvar-box">
+            <div class="gvar-top">
+              <span class="gvar-title">GVAR 旋转/垂直冲击比 <code>RMS(|ω|) / (RMS(aVert)+0.04)</code></span>
+              <strong class="gvar-val" id="feat-gvar">0</strong>
+            </div>
+            <div class="gvar-track">
+              <div class="gvar-zone walk">走动区 (&lt;820)</div>
+              <div class="gvar-zone wave">挥手区 (≥820)</div>
+              <div class="gvar-fill" id="gvar-fill"></div>
+              <div class="gvar-thresh" title="Wave Threshold = 820"></div>
+            </div>
+          </div>
+
+          <!-- Feature Telemetry Grid -->
+          <div class="metric-grid">
+            <div class="metric-cell">
+              <span class="m-label">stepAutocorr</span>
+              <strong class="m-val" id="feat-autocorr">0.00</strong>
+              <div class="m-bar"><span id="bar-autocorr"></span></div>
+            </div>
+            <div class="metric-cell">
+              <span class="m-label">f_step / f_gyro 比值</span>
+              <strong class="m-val" id="feat-ratio">--</strong>
+              <span class="m-sub" id="feat-ratio-sub">目标 2:1 (1.62–2.38)</span>
+            </div>
+            <div class="metric-cell">
+              <span class="m-label">heelJerkPeak</span>
+              <strong class="m-val" id="feat-jerk">0.0 g/s</strong>
+              <span class="m-sub">8–28Hz 脚跟骨传导冲击</span>
+            </div>
+            <div class="metric-cell">
+              <span class="m-label">walkCadenceSpm</span>
+              <strong class="m-val" id="feat-spm">0 SPM</strong>
+              <span class="m-sub" id="feat-intensity">强度 0%</span>
+            </div>
+          </div>
+
+          <!-- Counters Row -->
+          <div class="counter-strip">
+            <div class="counter-box">
+              <span>totalSteps</span>
+              <strong class="c-green" id="cnt-steps">0</strong>
+            </div>
+            <div class="counter-box">
+              <span>totalSwings</span>
+              <strong class="c-cyan" id="cnt-swings">0</strong>
+            </div>
+            <div class="counter-box">
+              <span>falseTriggerCount</span>
+              <strong class="c-amber" id="cnt-false">0</strong>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Bottom: One-Click Automated 6-Class Benchmark Suite -->
+    <section class="lab-card benchmark-card">
+      <header class="bench-head">
+        <div>
+          <h2>🧪 一键自动化 6 类动作分类基准测试 (Automated Benchmark Suite)</h2>
+          <p class="card-sub">
+            使用独立 <code>WalkWaveClassifier</code> 实例运行 6 类动作（<code>idle</code> / <code>walk_hold</code> / <code>walk_arm_swing</code> / <code>jog</code> / <code>wave</code> / <code>forehand_swing</code>）× 5 组随机扰动 100Hz 合成序列（共 30 段、7,800 帧），输出实时混淆矩阵与准确率。
+          </p>
+        </div>
+        <div class="bench-actions">
+          <div class="bench-summary" id="bench-summary">
+            <span class="bs-pill">准确率: <strong id="bench-acc">--</strong></span>
+            <span class="bs-pill">走路误挥拍: <strong id="bench-fp">--</strong></span>
+            <span class="bs-pill">耗时: <strong id="bench-time">--</strong></span>
+          </div>
+          <button class="vs-primary-btn bench-run-btn" id="btn-run-benchmark" type="button">▶ 一键运行 6 类基准跑分</button>
+        </div>
+      </header>
+
+      <div class="bench-progress-wrap" id="bench-progress-wrap" hidden>
+        <div class="bench-progress-fill" id="bench-progress-fill"></div>
+      </div>
+
+      <div class="matrix-scroll">
+        <table class="confusion-table" id="benchmark-matrix">
+          <thead>
+            <tr>
+              <th>真实类别 \ 预测结果</th>
+              <th>idle<br/><small>静立</small></th>
+              <th>walk_hold<br/><small>端持走动</small></th>
+              <th>walk_arm_swing<br/><small>2:1 摆臂走</small></th>
+              <th>jog<br/><small>快跑</small></th>
+              <th>wave<br/><small>原地挥手</small></th>
+              <th>forehand_swing<br/><small>正手挥拍</small></th>
+              <th>召回率</th>
+            </tr>
+          </thead>
+          <tbody id="benchmark-tbody">
+            <tr>
+              <td colspan="8" class="matrix-placeholder">点击右侧「▶ 一键运行 6 类基准跑分」立即在浏览器端执行 7,800 帧实时 DSP 验证…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

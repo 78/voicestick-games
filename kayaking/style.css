@@ -1,0 +1,333 @@
+/* Rapid Kayaking custom styles on top of shared game-shell.css */
+:root {
+  --vs-accent: #14b8a6;
+  --ky-teal: #2dd4bf;
+  --ky-foam: #e0f2fe;
+  --ky-green: #34f5a8;
+  --ky-red: #fb7185;
+  --ky-gold: #fbbf24;
+}
+
+.ky-hud {
+  position: fixed;
+  top: 64px;
+  left: 16px;
+  right: 16px;
+  z-index: 45;
+  display: grid;
+  grid-template-columns: 220px 1fr 230px;
+  align-items: start;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.ky-hud .vs-hud-box {
+  position: static;
+  background: rgba(8, 25, 32, 0.8);
+  border-color: rgba(45, 212, 191, 0.25);
+}
+
+.ky-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--ky-teal);
+  text-transform: uppercase;
+}
+
+.ky-big-val {
+  font-size: 26px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #f0fdfa;
+  line-height: 1.15;
+  margin: 2px 0;
+}
+
+.ky-sub-row {
+  display: flex;
+  gap: 10px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ky-bonus {
+  color: var(--ky-green);
+}
+
+.ky-penalty {
+  color: var(--ky-red);
+}
+
+.ky-center-box {
+  justify-self: center;
+  width: min(390px, 100%);
+  text-align: center;
+}
+
+.ky-course-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ecfeff;
+  margin-bottom: 6px;
+}
+
+.ky-progress-wrap {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-bottom: 7px;
+}
+
+.ky-progress-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #14b8a6, #38bdf8, #34f5a8);
+  transition: width 0.08s linear;
+}
+
+.ky-meta-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #a5d8dd;
+}
+
+.ky-meta-row strong {
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.ky-paddle-box {
+  pointer-events: auto;
+}
+
+.ky-paddle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.ky-mode-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(20, 184, 166, 0.22);
+  border: 1px solid rgba(45, 212, 191, 0.4);
+  color: #99f6e4;
+}
+
+.ky-oar-meters {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.ky-oar {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.ky-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.ky-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  transition: width 0.05s linear;
+}
+
+.ky-fill.left {
+  background: linear-gradient(90deg, #06b6d4, #34f5a8);
+}
+
+.ky-fill.right {
+  background: linear-gradient(90deg, #3b82f6, #2dd4bf);
+}
+
+.ky-mini-btn {
+  width: 100%;
+  justify-content: center;
+  height: 26px;
+  font-size: 11px;
+}
+
+.ky-card {
+  width: min(610px, 94vw);
+  max-height: calc(100vh - 76px);
+  overflow-y: auto;
+  background: linear-gradient(160deg, rgba(10, 32, 42, 0.96), rgba(7, 18, 28, 0.97));
+  border-color: rgba(45, 212, 191, 0.32);
+}
+
+.ky-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  color: var(--ky-teal);
+  margin-bottom: 6px;
+}
+
+.ky-lead {
+  color: #c7e6ea !important;
+}
+
+.ky-lead strong {
+  color: #5eead4;
+}
+
+.ky-section-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+  margin-bottom: 7px;
+  text-transform: uppercase;
+}
+
+.ky-guide-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+  text-align: left;
+}
+
+.ky-guide-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(45, 212, 191, 0.18);
+}
+
+.ky-guide-head {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ky-teal);
+  margin-bottom: 4px;
+}
+
+.ky-guide-item p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b7d7dc;
+}
+
+.ky-guide-item b {
+  color: #fff;
+}
+
+.ky-lb-box {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 16px;
+  text-align: left;
+}
+
+.ky-lb-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ky-gold);
+  margin-bottom: 6px;
+}
+
+.ky-lb-list {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.ky-lb-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #e2f6f8;
+}
+
+.ky-lb-row .tm {
+  font-weight: 800;
+  color: #5eead4;
+  font-variant-numeric: tabular-nums;
+}
+
+.ky-lb-empty {
+  color: #7ea1a8;
+  text-align: center;
+  padding: 4px 0;
+}
+
+.ky-primary-btn {
+  background: linear-gradient(135deg, #2dd4bf, #0284c7);
+  color: #04151c;
+  box-shadow: 0 8px 26px rgba(20, 184, 166, 0.38);
+}
+
+.ky-btn-row {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ky-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.ky-stat-tile {
+  padding: 10px 6px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(45, 212, 191, 0.2);
+}
+
+.ky-stat-label {
+  font-size: 11px;
+  color: #93bcc2;
+}
+
+.ky-stat-val {
+  font-size: 18px;
+  font-weight: 900;
+  color: #f0fdfa;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+@media (max-width: 820px) {
+  .ky-hud {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ky-center-box {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  .ky-guide-grid {
+    grid-template-columns: 1fr;
+  }
+  .ky-stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

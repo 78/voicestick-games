@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>体感方向盘赛车 · Motion Kart</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Race HUD -->
+  <div class="vs-hud-box kart-hud-left" id="hud-left" hidden>
+    <div class="pos-block">
+      <span class="pos-num" id="hud-pos">1</span>
+      <span class="pos-suf" id="hud-pos-suf">ST</span>
+      <span class="pos-total">/ 6</span>
+    </div>
+    <div class="race-meta">
+      <div class="meta-row"><span>LAP</span><strong id="hud-lap">1 / 3</strong></div>
+      <div class="meta-row"><span>TIME</span><strong id="hud-time">00:00.0</strong></div>
+      <div class="meta-row"><span>SPEED</span><strong id="hud-speed">0 km/h</strong></div>
+    </div>
+  </div>
+
+  <div class="vs-hud-box kart-hud-item" id="hud-item-box" hidden>
+    <div class="item-label">ITEM (侧键 / E)</div>
+    <div class="item-slot" id="hud-item-icon">—</div>
+    <div class="item-name" id="hud-item-name">待拾取道具箱</div>
+  </div>
+
+  <div class="vs-hud-box kart-hud-wheel" id="hud-wheel-box" hidden>
+    <svg class="wheel-svg" id="wheel-svg" viewBox="0 0 80 80" width="56" height="56">
+      <circle cx="40" cy="40" r="32" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="8" />
+      <circle cx="40" cy="40" r="32" fill="none" stroke="#ec4899" stroke-width="4" stroke-dasharray="32 170" stroke-dashoffset="-50" />
+      <line x1="12" y1="40" x2="68" y2="40" stroke="#e2e8f0" stroke-width="5" stroke-linecap="round" />
+      <line x1="40" y1="40" x2="40" y2="68" stroke="#e2e8f0" stroke-width="5" stroke-linecap="round" />
+      <circle cx="40" cy="40" r="8" fill="#ec4899" />
+    </svg>
+    <div class="drift-meter">
+      <span id="hud-drift-label">按住 语音键 / Space 漂移蓄力</span>
+      <div class="drift-track"><div class="drift-fill" id="hud-drift-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- Start Overlay -->
+  <div class="vs-overlay" id="start-overlay">
+    <div class="vs-card kart-card">
+      <div class="card-kicker">SUNSET COASTAL GRAND PRIX · 3-LAP ARCADE RACER</div>
+      <h1>体感方向盘赛车</h1>
+      <p>
+        横握或竖握 StickS3 当方向盘！无漂移 <strong>Roll</strong> 丝滑压弯，漂移擦出三级火花释放氮气，飞跃海滨跳台甩腕炫出<strong>空中特技加速</strong>，拾取神秘道具箱冲向 3 圈冠军！
+      </p>
+      <div class="controls-grid">
+        <div class="ctrl-item">
+          <strong>StickS3 体感</strong>
+          <span>Roll 转向 · 长按语音键漂移 · 侧键放道具 · 腾空上甩特技</span>
+        </div>
+        <div class="ctrl-item">
+          <strong>键盘直玩</strong>
+          <span>A/D 或 ←/→ 转向 · 长按 Space 漂移 · E 放道具 · W/↑ 空中特技</span>
+        </div>
+      </div>
+      <div class="vs-pill-group" id="cc-chips">
+        <button class="vs-chip" data-cc="100" type="button">100cc 海岸巡航</button>
+        <button class="vs-chip active" data-cc="150" type="button">150cc 极速锦标</button>
+        <button class="vs-chip" data-cc="200" type="button">200cc 狂飙大师</button>
+      </div>
+      <button class="vs-primary-btn" id="btn-start" type="button">🏁 发车起跑</button>
+    </div>
+  </div>
+
+  <!-- Finish Overlay -->
+  <div class="vs-overlay" id="result-overlay" hidden>
+    <div class="vs-card kart-card">
+      <div class="card-kicker" id="res-kicker">CHECKERED FLAG!</div>
+      <h1 id="res-title">第 1 名冲线！</h1>
+      <p id="res-sub">海岸公路三圈极速完赛</p>
+      <div class="standings-list" id="standings-list"></div>
+      <div class="card-actions">
+        <button class="vs-primary-btn" id="btn-replay" type="button">再来一局 ↺</button>
+        <button class="vs-btn" id="btn-menu" type="button">切换组别</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

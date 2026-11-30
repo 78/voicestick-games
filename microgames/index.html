@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>体感派对大作战 · Motion Party Microgames</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Party HUD -->
+  <div class="vs-hud-box party-hud-left" id="hud-left" hidden>
+    <div class="party-hearts" id="hud-hearts">❤️❤️❤️❤️</div>
+    <div class="party-stats">
+      <div><span>已通关</span><strong id="hud-wins">0</strong></div>
+      <div><span>速度</span><strong id="hud-speed">1.0x</strong></div>
+      <div><span>最高分</span><strong id="hud-best">0</strong></div>
+    </div>
+  </div>
+
+  <div class="vs-hud-box party-hud-right" id="hud-right" hidden>
+    <span class="mode-tag" id="hud-mode-tag">🎉 派对连战</span>
+    <button class="vs-btn mini-btn" id="btn-back-menu" type="button">选关 / 练习</button>
+  </div>
+
+  <!-- Start / Stage Select Overlay -->
+  <div class="vs-overlay" id="start-overlay">
+    <div class="vs-card party-card">
+      <div class="card-kicker">WARIOWARE-STYLE 6-AXIS PARTY · 5 MICROGAMES</div>
+      <h1>体感派对大作战</h1>
+      <p>
+        5～7 秒一关的高能体感微游戏连发！4 颗红心护航，每通关 5 局<strong>节奏加速</strong>！全套支持真实 <strong>StickS3 六轴动作</strong>与<strong>键鼠直玩</strong>。
+      </p>
+
+      <div class="mode-switch">
+        <button class="vs-primary-btn" id="btn-start-party" type="button">🎉 开始派对连战 (4 ❤️)</button>
+      </div>
+
+      <div class="practice-header">单关特训（点击直接练习任意微游戏）</div>
+      <div class="practice-grid" id="practice-grid">
+        <button class="practice-card" data-game="0" type="button">
+          <span class="p-ico">🥞</span>
+          <strong>颠勺翻煎饼</strong>
+          <small>上甩翻面 · 稳接</small>
+        </button>
+        <button class="practice-card" data-game="1" type="button">
+          <span class="p-ico">🥕</span>
+          <strong>节奏切菜</strong>
+          <small>8 连高速下劈</small>
+        </button>
+        <button class="practice-card" data-game="2" type="button">
+          <span class="p-ico">🍾</span>
+          <strong>拧开瓶盖</strong>
+          <small>轴向旋转旋盖</small>
+        </button>
+        <button class="practice-card" data-game="3" type="button">
+          <span class="p-ico">🥤</span>
+          <strong>精准倒水</strong>
+          <small>倾角控流停绿区</small>
+        </button>
+        <button class="practice-card" data-game="4" type="button">
+          <span class="p-ico">🚀</span>
+          <strong>狂摇可乐</strong>
+          <small>高频狂摇冲太空</small>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over Overlay -->
+  <div class="vs-overlay" id="gameover-overlay" hidden>
+    <div class="vs-card party-card">
+      <div class="card-kicker" id="go-kicker">PARTY OVER!</div>
+      <h1 id="go-title">派对大作战结束！</h1>
+      <div class="go-big-score" id="go-score">0 关</div>
+      <p id="go-summary">你完成了 0 个高能微游戏，最高节奏 1.0x！</p>
+      <div class="go-actions">
+        <button class="vs-primary-btn" id="btn-replay-party" type="button">再来一轮派对 ↺</button>
+        <button class="vs-btn" id="btn-go-menu" type="button">返回选关 / 练习</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

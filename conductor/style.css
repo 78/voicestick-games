@@ -1,0 +1,407 @@
+/* Maestro Conductor — Golden Concert Hall Styles */
+:root {
+  --gold-hi: #fde68a;
+  --gold-main: #f59e0b;
+  --gold-deep: #b45309;
+  --velvet: #240c16;
+}
+
+.cond-hud {
+  position: fixed;
+  top: 64px;
+  left: 16px;
+  right: 16px;
+  z-index: 45;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.cond-hud .vs-hud-box {
+  position: static;
+  pointer-events: auto;
+  background: rgba(24, 14, 16, 0.84);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.cond-panel-left {
+  width: 290px;
+}
+
+.cond-piece-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cond-piece-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #fef3c7;
+}
+
+.cond-phrase-label {
+  font-size: 11px;
+  color: #fbbf24;
+  margin-top: 2px;
+}
+
+.cond-meter-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.cond-metrics-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.cond-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #d6b888;
+}
+
+.cond-bpm-val strong {
+  font-size: 28px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #fffbeb;
+  text-shadow: 0 0 14px rgba(245, 158, 11, 0.55);
+}
+
+.cond-bpm-val small {
+  font-size: 12px;
+  font-style: italic;
+  color: #fde68a;
+}
+
+.cond-metric-right {
+  text-align: right;
+}
+
+.cond-rank-live {
+  font-size: 28px;
+  font-weight: 950;
+  line-height: 1.05;
+  color: #fde047;
+  text-shadow: 0 0 16px rgba(251, 191, 36, 0.7);
+}
+
+.cond-sub {
+  font-size: 11px;
+  color: #cbb89c;
+  font-variant-numeric: tabular-nums;
+}
+
+.cond-bar-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cond-bar-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #fde68a;
+}
+
+.cond-bar-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.cond-bar-fill {
+  height: 100%;
+  width: 50%;
+  border-radius: 999px;
+  transition: width 0.12s ease-out;
+}
+
+.sync-fill {
+  background: linear-gradient(90deg, #38bdf8, #34f5a8);
+  box-shadow: 0 0 10px rgba(52, 245, 168, 0.6);
+}
+
+.cond-panel-right {
+  width: 268px;
+}
+
+.cond-dyn-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.cond-dyn-target {
+  font-size: 11px;
+  color: #fde68a;
+}
+
+.cond-dyn-target strong {
+  font-style: italic;
+  font-size: 14px;
+  color: #fff;
+}
+
+.cond-dyn-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-style: italic;
+  font-weight: 800;
+  color: #9e8a70;
+  margin-bottom: 4px;
+  padding: 0 2px;
+}
+
+.cond-dyn-scale span.active {
+  color: #fde047;
+  text-shadow: 0 0 8px rgba(251, 191, 36, 0.8);
+}
+
+.dyn-track {
+  height: 12px;
+  margin-bottom: 6px;
+}
+
+.dyn-fill {
+  background: linear-gradient(90deg, #60a5fa, #fde047, #f97316, #ef4444);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.7);
+}
+
+.cond-dyn-marker {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 55%;
+  width: 4px;
+  margin-left: -2px;
+  background: #fff;
+  box-shadow: 0 0 8px #fff;
+}
+
+.cond-dyn-readout {
+  font-size: 11.5px;
+  color: #e7d7bf;
+  margin-bottom: 10px;
+}
+
+.cond-dyn-readout strong {
+  font-style: italic;
+  color: #fde047;
+  font-size: 14px;
+}
+
+.cond-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Overlays */
+.cond-card {
+  width: min(630px, 95vw);
+  background: linear-gradient(155deg, rgba(44, 22, 18, 0.96), rgba(18, 11, 16, 0.97));
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.cond-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #fbbf24;
+  margin-bottom: 6px;
+}
+
+.cond-desc {
+  color: #ead7bc !important;
+  font-size: 13.5px !important;
+  margin-bottom: 16px !important;
+}
+
+.cond-sub-hint {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #b7a48c;
+}
+
+.piece-list {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+  text-align: left;
+}
+
+.piece-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.piece-card:hover {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.55);
+  transform: translateY(-1px);
+}
+
+.piece-card.active {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(180, 83, 9, 0.22));
+  border-color: #fbbf24;
+  box-shadow: 0 0 24px rgba(245, 158, 11, 0.26);
+}
+
+.piece-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #fffbeb;
+}
+
+.piece-sub {
+  font-size: 12px;
+  color: #d6c3a8;
+  margin-top: 3px;
+}
+
+.piece-meta {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.piece-sig {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.piece-bpm {
+  font-size: 11px;
+  color: #d6b888;
+  margin-top: 4px;
+}
+
+.cond-start-btn {
+  background: linear-gradient(135deg, #fbbf24, #d97706);
+  color: #1f0e06;
+  box-shadow: 0 10px 28px rgba(245, 158, 11, 0.42);
+}
+
+/* Result Card */
+.cond-result-card {
+  width: min(550px, 94vw);
+  background: linear-gradient(155deg, rgba(44, 22, 18, 0.96), rgba(16, 10, 14, 0.97));
+  border: 1px solid rgba(251, 191, 36, 0.5);
+}
+
+.res-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  margin: 14px 0 20px;
+}
+
+.res-rank-badge {
+  width: 96px;
+  height: 96px;
+  border-radius: 22px;
+  display: grid;
+  place-items: center;
+  font-size: 58px;
+  font-weight: 950;
+  background: linear-gradient(135deg, #fef08a, #f59e0b);
+  color: #240e06;
+  box-shadow: 0 0 36px rgba(245, 158, 11, 0.6);
+}
+
+.res-info { text-align: left; }
+
+.res-verdict {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde047;
+  margin-bottom: 4px;
+}
+
+.res-score {
+  font-size: 32px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.res-sub {
+  font-size: 13px;
+  color: #d6c3a8;
+  margin-top: 2px;
+}
+
+.res-meters {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.res-m-card {
+  padding: 12px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(251, 191, 36, 0.2);
+}
+
+.res-m-card span {
+  display: block;
+  font-size: 11px;
+  color: #cbb89c;
+  margin-bottom: 4px;
+}
+
+.res-m-card strong {
+  font-size: 22px;
+  font-weight: 900;
+  color: #fef3c7;
+}
+
+.res-btns {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+@media (max-width: 740px) {
+  .cond-panel-right { display: none; }
+}

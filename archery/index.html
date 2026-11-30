@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>体感竞技射箭 · TARGET ARCHERY</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </main>
+
+  <!-- Live Archery HUD -->
+  <section class="ar-hud" id="ar-hud" hidden>
+    <div class="vs-hud-box ar-score-box">
+      <div class="ar-label">总分 TOTAL (满分 90)</div>
+      <div class="ar-big-score"><span id="hud-score">0</span><small>/90</small></div>
+      <div class="ar-sub-line">
+        <span>X 靶心 <strong id="hud-xcount">0</strong></span>
+        <span>·</span>
+        <span id="hud-ctrl-mode">键鼠模式</span>
+      </div>
+    </div>
+
+    <div class="vs-hud-box ar-round-box">
+      <div class="ar-round-title" id="hud-round-title">第 1 / 3 轮 · 30m 林间静靶</div>
+      <div class="ar-arrows-row" id="hud-scorecard"></div>
+    </div>
+
+    <div class="vs-hud-box ar-wind-box">
+      <div class="ar-wind-top">
+        <span class="ar-label">实时风场 WIND</span>
+        <button class="vs-btn ar-mini-btn" id="btn-hud-menu" type="button">返回选单</button>
+      </div>
+      <div class="ar-wind-main">
+        <div class="ar-compass">
+          <div class="ar-compass-arrow" id="hud-wind-arrow">➤</div>
+        </div>
+        <div>
+          <div class="ar-wind-speed" id="hud-wind-speed">1.4 m/s</div>
+          <div class="ar-wind-dir" id="hud-wind-dir">微风向右</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Start Overlay -->
+  <section class="vs-overlay" id="start-overlay">
+    <div class="vs-card ar-card">
+      <div class="ar-kicker">OLYMPIC RANGE · DUAL / SINGLE STICK</div>
+      <h1>🏹 体感竞技射箭</h1>
+      <p class="ar-lead">
+        3 轮 × 3 箭（共 9 箭，满分 <strong>90 环</strong>），从 30m 林间静靶一路挑战至 70m 强风移动标靶！<br />
+        观察飘动的风向袋提前修风，拉至<strong>金色满弓甜蜜区</strong>松弦放箭，冲击十环 X 心！
+      </p>
+
+      <div class="ar-section-title">操控方式</div>
+      <div class="vs-pill-group" id="ctrl-select">
+        <button class="vs-chip active" data-ctrl="auto" type="button">✨ 自动识别单/双机</button>
+        <button class="vs-chip" data-ctrl="dual" type="button">👐 双持拉弓 (左手瞄 + 右手拉)</button>
+        <button class="vs-chip" data-ctrl="single" type="button">☝️ 单持瞄射 (倾角瞄 + 语音键拉)</button>
+      </div>
+
+      <div class="ar-guide-grid">
+        <div class="ar-guide-item">
+          <div class="ar-guide-head">🎯 VoiceStick 体感</div>
+          <p><b>双持</b>：左手稳瞄（Roll/Pitch + Yaw，R 回正），右手按住<b>语音键</b>后拉满弓，松开即射！<br /><b>单持</b>：手腕倾角稳瞄，按住<b>语音键</b>拉满弓，松开离弦。</p>
+        </div>
+        <div class="ar-guide-item">
+          <div class="ar-guide-head">🖱️ 鼠标 / 键盘</div>
+          <p>移动<b>鼠标</b>（或 <b>WASD / 方向键</b>）瞄准准星<br />按住并松开<b>鼠标左键</b>（或 <b>Space</b>）拉弓放箭，右键/Esc 取消拉弓。</p>
+        </div>
+      </div>
+
+      <div class="ar-lb-box">
+        <div class="ar-lb-title">🏆 射箭殿堂高分榜</div>
+        <div class="ar-lb-list" id="start-lb-list"></div>
+      </div>
+
+      <div class="ar-btn-row">
+        <button class="vs-primary-btn ar-primary-btn" id="btn-start" type="button">🎯 登台搭箭开赛</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Finish Overlay -->
+  <section class="vs-overlay" id="end-overlay" hidden>
+    <div class="vs-card ar-card">
+      <div class="ar-kicker" id="end-kicker">TOURNAMENT COMPLETE</div>
+      <h1 id="end-title">🥇 奥运十环神射手！</h1>
+      <p id="end-subtitle"></p>
+
+      <div class="ar-stats-grid" id="end-stats"></div>
+      <div class="ar-round-breakdown" id="end-breakdown"></div>
+
+      <div class="ar-lb-box">
+        <div class="ar-lb-title">🏆 射箭殿堂高分榜</div>
+        <div class="ar-lb-list" id="end-lb-list"></div>
+      </div>
+
+      <div class="ar-btn-row">
+        <button class="vs-primary-btn ar-primary-btn" id="btn-replay" type="button">🔄 再射一轮比赛</button>
+        <button class="vs-btn" id="btn-end-menu" type="button">返回选单</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

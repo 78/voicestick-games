@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>西部牛仔拔枪对决 · QUICK DRAW DUEL</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </main>
+
+  <!-- Live Duel HUD -->
+  <section class="qd-hud" id="qd-hud" hidden>
+    <div class="vs-hud-box qd-fighter-card p1">
+      <div class="qd-fighter-top">
+        <span class="qd-name" id="p1-name">P1 警长</span>
+        <span class="qd-input-badge" id="p1-input">键盘 S+Space</span>
+      </div>
+      <div class="qd-pips" id="p1-pips"></div>
+      <div class="qd-telemetry">
+        <span class="qd-state-pill" id="p1-pose">待收枪</span>
+        <span class="qd-ms-val" id="p1-ms">-- ms</span>
+      </div>
+    </div>
+
+    <div class="vs-hud-box qd-center-card">
+      <div class="qd-mode-tag" id="hud-mode-tag">1P 荒野闯关 · 1 / 5</div>
+      <div class="qd-round-title" id="hud-round-title">铁锈鲍勃 · 悬赏 $200</div>
+      <div class="qd-bounty-row">
+        <span>最快纪录 <strong id="hud-best-ms">-- ms</strong></span>
+        <span class="qd-sep">·</span>
+        <span id="hud-streak">连胜 0</span>
+      </div>
+    </div>
+
+    <div class="vs-hud-box qd-fighter-card p2">
+      <div class="qd-fighter-top">
+        <span class="qd-input-badge" id="p2-input">AI 悍匪</span>
+        <span class="qd-name" id="p2-name">铁锈鲍勃</span>
+      </div>
+      <div class="qd-pips" id="p2-pips"></div>
+      <div class="qd-telemetry">
+        <span class="qd-ms-val" id="p2-ms">-- ms</span>
+        <span class="qd-state-pill" id="p2-pose">准备就绪</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Mobile / Quick Action Bar for Mouse/Touch Fallback -->
+  <div class="qd-quick-actions" id="qd-quick-actions" hidden>
+    <button class="vs-btn qd-act-btn" id="btn-next-round" hidden>继续下一轮 →</button>
+    <button class="vs-btn" id="btn-back-menu">切换模式</button>
+  </div>
+
+  <!-- Start / Mode Selection Overlay -->
+  <section class="vs-overlay" id="start-overlay">
+    <div class="vs-card qd-card">
+      <div class="qd-kicker">SUNSET SHOWDOWN · 6-AXIS MOTION DUEL</div>
+      <h1>🤠 西部牛仔拔枪对决</h1>
+      <p class="qd-lead">
+        枪口朝下屏息待命，听到 <strong>“FIRE!”</strong> 瞬间抬枪至水平并扣动扳机！<br />
+        毫秒级比拼<strong>反应速度</strong>与<strong>稳枪精度</strong>，提前拔枪即判抢跑犯规！
+      </p>
+
+      <div class="vs-pill-group" id="mode-select">
+        <button class="vs-chip active" data-mode="arcade" type="button">🌵 1P 荒野闯关（5 大通缉犯）</button>
+        <button class="vs-chip" data-mode="duel2p" type="button">⚔️ 2P 本地双机 PK（五局三胜）</button>
+      </div>
+
+      <div class="qd-guide-grid">
+        <div class="qd-guide-item">
+          <div class="qd-guide-head">🎯 VoiceStick 体感</div>
+          <p>枪口朝下收枪待命 → 听到 <b>FIRE!</b> 快速抬平（水平稳定）并按 <b>语音键</b>（或甩腕急停开火）</p>
+        </div>
+        <div class="qd-guide-item">
+          <div class="qd-guide-head">⌨️ 键盘试玩</div>
+          <p>P1：按住 <b>S</b> 收枪，听到 <b>FIRE!</b> 松开按 <b>Space</b><br />P2：按住 <b>↓</b> 收枪，松开按 <b>Enter</b></p>
+        </div>
+      </div>
+
+      <div class="qd-lb-box" id="start-lb">
+        <div class="qd-lb-title">🏆 毫秒神枪手排行榜</div>
+        <div class="qd-lb-list" id="start-lb-list"></div>
+      </div>
+
+      <div class="qd-start-row">
+        <button class="vs-primary-btn qd-primary-btn" id="btn-start" type="button">🔫 踏入黄昏小镇</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Match Finish Overlay -->
+  <section class="vs-overlay" id="end-overlay" hidden>
+    <div class="vs-card qd-card">
+      <div class="qd-kicker" id="end-kicker">SHOWDOWN COMPLETE</div>
+      <h1 id="end-title">西部传奇警长！</h1>
+      <p id="end-subtitle"></p>
+
+      <div class="qd-stats-grid" id="end-stats"></div>
+
+      <div class="qd-lb-box">
+        <div class="qd-lb-title">🏆 毫秒神枪手排行榜</div>
+        <div class="qd-lb-list" id="end-lb-list"></div>
+      </div>
+
+      <div class="qd-start-row">
+        <button class="vs-primary-btn qd-primary-btn" id="btn-replay" type="button">🔄 再来一局</button>
+        <button class="vs-btn" id="btn-end-menu" type="button">返回模式选择</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

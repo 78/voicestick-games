@@ -1,0 +1,138 @@
+:root {
+  --vs-accent: #2dd4bf;
+}
+
+.frisbee-hud {
+  top: 66px;
+  left: 16px;
+  min-width: 230px;
+}
+
+.fh-row {
+  display: flex;
+  gap: 18px;
+}
+
+.fh-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fh-stat span {
+  font-size: 11px;
+  color: var(--vs-muted);
+}
+
+.fh-stat strong {
+  font-size: 21px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+.fh-wind {
+  margin-top: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(45, 212, 191, 0.16);
+  border: 1px solid rgba(45, 212, 191, 0.42);
+  color: #99f6e4;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.frisbee-bank {
+  top: 66px;
+  right: 16px;
+  text-align: right;
+  min-width: 196px;
+}
+
+.bank-title {
+  font-size: 11px;
+  color: var(--vs-muted);
+}
+
+.bank-val {
+  font-size: 16px;
+  font-weight: 850;
+  color: #5eead4;
+  margin: 2px 0;
+}
+
+.bank-sub {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.frisbee-callout {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 48;
+  padding: 10px 24px;
+  border-radius: 999px;
+  background: rgba(11, 22, 34, 0.88);
+  border: 1px solid rgba(45, 212, 191, 0.65);
+  color: #ecfeff;
+  font-size: 18px;
+  font-weight: 900;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.frisbee-callout.gold {
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.96), rgba(250, 204, 21, 0.94));
+  border-color: #fef08a;
+  color: #06211d;
+}
+
+.frisbee-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #2dd4bf;
+  margin-bottom: 6px;
+}
+
+.frisbee-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+  text-align: left;
+}
+
+.frisbee-guide div {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.frisbee-guide strong {
+  font-size: 13px;
+  color: #5eead4;
+}
+
+.frisbee-guide span {
+  font-size: 12px;
+  color: var(--vs-muted);
+}
+
+.frisbee-summary {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(45, 212, 191, 0.14);
+  border: 1px solid rgba(45, 212, 191, 0.42);
+  color: #ccfbf1;
+  font-size: 14px;
+  line-height: 1.6;
+}

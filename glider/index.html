@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>峡谷滑翔翼 · Sky Glider</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Flight HUD -->
+  <div class="vs-hud-box glider-hud-left" id="hud-left" hidden>
+    <div class="hud-score-row">
+      <span class="hud-kicker">SCORE</span>
+      <strong class="hud-big" id="hud-score">0</strong>
+    </div>
+    <div class="hud-sub-grid">
+      <div><span>光环</span><strong id="hud-hoops">0</strong></div>
+      <div><span>连击</span><strong id="hud-combo">x1</strong></div>
+      <div><span>剩余</span><strong id="hud-time">90s</strong></div>
+      <div><span>护盾</span><strong id="hud-lives">❤️❤️❤️</strong></div>
+    </div>
+  </div>
+
+  <div class="vs-hud-box glider-hud-right" id="hud-right" hidden>
+    <div class="flight-gauge">
+      <div class="gauge-row"><span>空速 SPD</span><strong id="hud-spd">145 kt</strong></div>
+      <div class="gauge-row"><span>高度 ALT</span><strong id="hud-alt">320 m</strong></div>
+    </div>
+    <div class="bar-group">
+      <span>喷射推进 (语音键 / Space)</span>
+      <div class="bar-track"><div class="bar-fill boost-fill" id="hud-boost-bar"></div></div>
+    </div>
+    <div class="bar-group">
+      <span>桶滚闪避 (侧键 / 快翻 / Shift)</span>
+      <div class="bar-track"><div class="bar-fill roll-fill" id="hud-roll-bar"></div></div>
+    </div>
+  </div>
+
+  <!-- Start Overlay -->
+  <div class="vs-overlay" id="start-overlay">
+    <div class="vs-card glider-card">
+      <div class="card-kicker">3D CANYON AEROBATICS · FLIGHT-STICK MOTION</div>
+      <h1>峡谷滑翔翼</h1>
+      <p>
+        像操控真正飞行摇杆一样握持 StickS3！前倾 <strong>Pitch 俯冲加速</strong>、后拉 <strong>拉升爬高</strong>，<strong>Roll 压坡转弯</strong>穿越金色云海光环，借青色<strong>热气流柱</strong>飙升高度，躲避浮空巨岩拱门并秀出无敌<strong>桶滚特技</strong>！
+      </p>
+      <div class="controls-grid">
+        <div class="ctrl-item">
+          <strong>StickS3 体感</strong>
+          <span>Pitch 俯仰 · Roll 滚转 · 语音键喷射 · 侧键/快翻桶滚</span>
+        </div>
+        <div class="ctrl-item">
+          <strong>键盘 / 鼠标</strong>
+          <span>WASD/方向键(或按住鼠标拖动) · Space 喷射 · Shift/E 桶滚</span>
+        </div>
+      </div>
+      <div class="vs-pill-group" id="mode-chips">
+        <button class="vs-chip active" data-mode="timed" type="button">90 秒峡谷锦标赛</button>
+        <button class="vs-chip" data-mode="endless" type="button">无尽云海生存</button>
+      </div>
+      <div class="card-actions">
+        <button class="vs-primary-btn" id="btn-start" type="button">✈️ 跃入峡谷起飞</button>
+        <button class="vs-chip" id="btn-pitch-mode" type="button">俯仰: 前倾俯冲 (飞行杆)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Result Overlay -->
+  <div class="vs-overlay" id="result-overlay" hidden>
+    <div class="vs-card glider-card">
+      <div class="card-kicker" id="res-kicker">FLIGHT COMPLETE</div>
+      <h1 id="res-title">王牌滑翔飞行员！</h1>
+      <div class="rank-badge" id="res-rank">RANK S</div>
+      <p id="res-sub">穿梭云海与赤岩峡谷，精彩绝伦！</p>
+      <div class="result-grid" id="res-grid"></div>
+      <div class="card-actions">
+        <button class="vs-primary-btn" id="btn-replay" type="button">再次起飞 ↺</button>
+        <button class="vs-btn" id="btn-menu" type="button">返回模式选择</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoiceStick Tennis · 阳光海滨公开赛</title>
+  <title>VoiceStick Tennis · 阳光海滨公开赛 · 步法升级版</title>
   <link rel="stylesheet" href="./src/match/match.css" />
   <script type="importmap">
     {
@@ -41,8 +41,9 @@
     </div>
 
     <div class="top-right-controls">
+      <button class="pill-btn footwork-pill active" id="btn-footwork-mode" title="切换体感步法 PRO / 自动跑位模式">🏃 步法: PRO</button>
       <button class="pill-btn" id="btn-mute" title="开关音效">🔊</button>
-      <button class="pill-btn" id="btn-recenter" title="回正球拍 (R)">回正</button>
+      <button class="pill-btn" id="btn-recenter" title="回正球拍 & 校准握姿 (R)">回正</button>
       <button class="pill-btn" id="btn-menu" title="菜单 / 返回 (侧键 / Esc)">☰ 菜单</button>
       <button class="pill-btn" id="btn-save-log" title="保存本局诊断日志到本机" hidden>📋 日志 (<span id="log-count">0</span>)</button>
     </div>
@@ -111,6 +112,22 @@
         </button>
       </div>
 
+      <div class="fw-mode-section">
+        <div class="fw-mode-label">步法模式（可随时在右上角一键切换）</div>
+        <div class="fw-mode-cards" id="footwork-mode-cards">
+          <button class="fw-mode-card focused" data-fw="footwork" type="button">
+            <span class="fw-mode-badge pro">NEW · 体感 PRO</span>
+            <strong class="fw-mode-name">🏃 体感步法 PRO（踏步+倾角+垫步）</strong>
+            <span class="fw-mode-desc">100Hz 走动/挥拍解耦 · 原地踏步冲刺 9.6m/s · 倾角选边上网 · 分腿垫步 1.4x 爆发</span>
+          </button>
+          <button class="fw-mode-card" data-fw="auto" type="button">
+            <span class="fw-mode-badge">CLASSIC</span>
+            <strong class="fw-mode-name">🎯 自动跑位（经典）</strong>
+            <span class="fw-mode-desc">系统自动高速跑位到位，专注正反手与扣杀挥拍体验</span>
+          </button>
+        </div>
+      </div>
+
       <div class="diff-action-bar">
         <div class="diff-gesture-cue">◀ 向左歪手腕 · 向右歪手腕 ▶ 切换难度（歪一下回正即可）</div>
         <button class="wizard-primary-btn focused" id="btn-diff-start" type="button">
@@ -172,12 +189,81 @@
         <span id="sensor-status">连接中…</span>
         <span class="model-tag" id="model-tag">个人模型</span>
       </div>
+      <div class="telemetry-fw-row" id="fw-hud-row">
+        <span class="fw-hud-state" id="fw-hud-state">步法 PRO · 2.6 m/s</span>
+        <span class="fw-hud-bar"><span class="fw-hud-bar-fill" id="fw-hud-bar-fill"></span></span>
+        <span class="fw-hud-split" id="fw-hud-split-badge" hidden>⚡ 1.4x</span>
+      </div>
     </div>
   </aside>
 
+  <!-- Collapsible Live 100 Hz Walk/Wave Oscilloscope & Sim Testbench Drawer -->
+  <section class="footwork-drawer" id="footwork-drawer" hidden>
+    <div class="fw-drawer-head">
+      <div class="fw-drawer-title">
+        <strong>📊 100Hz 步法/挥拍示波器</strong>
+        <span class="fw-source-pill" id="fw-source-pill">待机</span>
+      </div>
+      <button class="fw-close-btn" id="btn-drawer-close" type="button" title="收起面板">✕</button>
+    </div>
+
+    <div class="fw-scope-wrap">
+      <canvas id="fw-scope-canvas" width="366" height="114"></canvas>
+      <div class="fw-scope-legend">
+        <span><i class="lg-dot green"></i>aVert(g)</span>
+        <span><i class="lg-dot cyan"></i>|ω|/400</span>
+        <span><i class="lg-dot amber"></i>步/垫步</span>
+        <span><i class="lg-dot red"></i>挥拍</span>
+      </div>
+    </div>
+
+    <div class="fw-telemetry-pills">
+      <span class="fw-pill state" id="fw-pill-state">静立</span>
+      <span class="fw-pill" id="fw-pill-spm">0 SPM</span>
+      <span class="fw-pill" id="fw-pill-gvar">GVAR 0</span>
+      <span class="fw-pill lock" id="fw-pill-lock">2:1 锁相: OFF</span>
+      <span class="fw-pill" id="fw-pill-jerk">Jerk 0.0</span>
+      <span class="fw-pill speed" id="fw-pill-speed">2.6 m/s</span>
+    </div>
+
+    <div class="fw-sim-block">
+      <div class="fw-sim-title">无硬件仿真 IMU 测试台（SyntheticWalkWaveIMU · 100Hz）</div>
+      <div class="fw-sim-grid" id="fw-sim-buttons">
+        <button class="fw-sim-btn active" data-sim="off" type="button">关闭仿真</button>
+        <button class="fw-sim-btn" data-sim="walk_hold" type="button">端持踏步</button>
+        <button class="fw-sim-btn" data-sim="walk_arm_swing" type="button">2:1摆臂走</button>
+        <button class="fw-sim-btn" data-sim="jog" type="button">冲刺快跑</button>
+        <button class="fw-sim-btn" data-sim="wave" type="button">原地挥手</button>
+        <button class="fw-sim-btn accent-amber" data-sim="split_step" type="button">分腿垫步</button>
+        <button class="fw-sim-btn accent-red" data-sim="forehand" type="button">正手挥拍</button>
+        <button class="fw-sim-btn accent-cyan" data-sim="walk_and_swing" type="button">边跑边挥</button>
+      </div>
+      <div class="fw-slider-row">
+        <label for="fw-tilt-roll">倾角选边</label>
+        <span class="fw-slider-edge">左</span>
+        <input id="fw-tilt-roll" type="range" min="-0.8" max="0.8" step="0.02" value="0" />
+        <span class="fw-slider-edge">右</span>
+        <span class="fw-slider-val" id="fw-tilt-roll-val">0.00</span>
+      </div>
+      <div class="fw-slider-row">
+        <label for="fw-tilt-pitch">前后上网</label>
+        <span class="fw-slider-edge">底线</span>
+        <input id="fw-tilt-pitch" type="range" min="-0.6" max="0.6" step="0.02" value="0" />
+        <span class="fw-slider-edge">上网</span>
+        <span class="fw-slider-val" id="fw-tilt-pitch-val">0.00</span>
+        <button class="fw-mini-reset" id="btn-fw-tilt-reset" type="button">回中</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Bottom-Left Dock: Dev link + Oscilloscope Toggle + Keyboard Hint -->
+  <button class="scope-toggle-btn" id="btn-scope-toggle" type="button" title="展开/收起 100Hz 步法示波器与仿真测试台">
+    📊 步法示波器
+  </button>
+
   <!-- Bottom-Left Keyboard Trial Hint (auto-hidden when 6-axis VoiceStick is connected!) -->
   <div class="kb-hint" id="kb-hint" hidden>
-    无设备键盘试玩：空格 发球/正手 · F 反手 · Q 上旋 · E 切削 · R 扣杀 · Esc 菜单
+    步法 PRO 键盘：WASD/方向键 跑位 · Shift 分腿垫步 · 空格 发球/正手 · F 反手 · Q 上旋 · E 切削 · R 扣杀 · Esc 菜单
   </div>
   <a class="dev-corner-link" href="./studio.html" title="开发者动作校准与采集工作室">⚙ Dev</a>
 

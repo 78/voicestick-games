@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>交响乐指挥家 · Maestro Conductor — VoiceStick</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="gameCanvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Live Maestro HUD -->
+  <div class="cond-hud" id="playHud" hidden>
+    <div class="vs-hud-box cond-panel-left">
+      <div class="cond-piece-head">
+        <div>
+          <div class="cond-piece-title" id="hudPieceTitle">维也纳圆舞曲</div>
+          <div class="cond-phrase-label" id="hudPhraseLabel">柔板引子 · Dolce</div>
+        </div>
+        <span class="cond-meter-pill" id="hudTimeSig">3/4</span>
+      </div>
+
+      <div class="cond-metrics-row">
+        <div class="cond-metric">
+          <span class="cond-label">实时速度 BPM</span>
+          <div class="cond-bpm-val"><strong id="hudBpm">116</strong> <small id="hudTempoWord">Moderato</small></div>
+          <div class="cond-sub" id="hudTargetBpm">参考 116 BPM</div>
+        </div>
+        <div class="cond-metric cond-metric-right">
+          <span class="cond-label">MAESTRO 评级</span>
+          <div class="cond-rank-live" id="hudRank">A</div>
+          <div class="cond-sub" id="hudScore">0 pts</div>
+        </div>
+      </div>
+
+      <div class="cond-bar-block">
+        <div class="cond-bar-head">
+          <span>节拍同步 TEMPO SYNC</span>
+          <strong id="hudSyncPct">85%</strong>
+        </div>
+        <div class="cond-bar-track"><div class="cond-bar-fill sync-fill" id="hudSyncFill"></div></div>
+      </div>
+    </div>
+
+    <div class="vs-hud-box cond-panel-right">
+      <div class="cond-dyn-header">
+        <span class="cond-label">强弱表现力 DYNAMICS</span>
+        <span class="cond-dyn-target">乐谱要求 <strong id="hudTargetDyn">mf</strong></span>
+      </div>
+      <div class="cond-dyn-scale">
+        <span data-dyn="pp">pp</span>
+        <span data-dyn="p">p</span>
+        <span data-dyn="mp">mp</span>
+        <span data-dyn="mf">mf</span>
+        <span data-dyn="f">f</span>
+        <span data-dyn="ff">ff</span>
+      </div>
+      <div class="cond-bar-track dyn-track">
+        <div class="cond-bar-fill dyn-fill" id="hudDynFill"></div>
+        <div class="cond-dyn-marker" id="hudDynTargetMark" title="乐谱建议力度"></div>
+      </div>
+      <div class="cond-dyn-readout">
+        当前力度 <strong id="hudCurDyn">mf</strong> · <span id="hudMeasure">第 1 小节 · 拍 1</span>
+      </div>
+      <div class="cond-actions">
+        <button class="vs-btn" id="btnRestart" type="button">↻ 重演</button>
+        <button class="vs-btn" id="btnMenu" type="button">≡ 选曲</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start / Score Selection Overlay -->
+  <div class="vs-overlay" id="startOverlay">
+    <div class="vs-card cond-card">
+      <div class="cond-kicker">GOLDEN CONCERT HALL · 实时动态交响指挥</div>
+      <h1>🎼 交响乐指挥家</h1>
+      <p class="cond-desc">
+        按屏幕光轨挥出 <strong>3/4 圆舞曲三角</strong> 或 <strong>4/4 进行曲十字</strong>：<br/>
+        <strong>挥拍频率</strong> 实时拉伸或放慢乐团 BPM（65–165），<strong>挥臂幅度</strong> 实时操控交响强弱（pp → mf → ff）！<br/>
+        <span class="cond-sub-hint">键盘/鼠标试玩：画弧移动鼠标或按 <strong>空格 Space</strong> 打拍定速 · 按住 <strong>Shift</strong>（或大幅划动）奏出 ff 辉煌强音</span>
+      </p>
+
+      <div class="piece-list" id="pieceList"></div>
+
+      <button class="vs-primary-btn cond-start-btn" id="btnStart" type="button">🎻 举起指挥棒 · 开演</button>
+    </div>
+  </div>
+
+  <!-- Curtain Call Result Overlay -->
+  <div class="vs-overlay" id="resultOverlay" hidden>
+    <div class="vs-card cond-result-card">
+      <div class="cond-kicker" id="resPieceName">VIENNA WALTZ</div>
+      <div class="res-top">
+        <div class="res-rank-badge" id="resRank">S</div>
+        <div class="res-info">
+          <div class="res-verdict" id="resVerdict">金色大厅起立鼓掌 · BRAVO!</div>
+          <div class="res-score" id="resScore">94,200</div>
+          <div class="res-sub" id="resSub">平均速度 118 BPM · 指挥 96 拍</div>
+        </div>
+      </div>
+      <div class="res-meters">
+        <div class="res-m-card">
+          <span>节拍同步度</span>
+          <strong id="resSync">94%</strong>
+        </div>
+        <div class="res-m-card">
+          <span>强弱表现力</span>
+          <strong id="resExpr">91%</strong>
+        </div>
+        <div class="res-m-card">
+          <span>乐团默契连拍</span>
+          <strong id="resStreak">48</strong>
+        </div>
+      </div>
+      <div class="res-btns">
+        <button class="vs-primary-btn cond-start-btn" id="btnReplay" type="button">↻ 再演一曲</button>
+        <button class="vs-btn" id="btnBackMenu" type="button">♪ 切换乐章</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D 实景体感机枪靶场 · VoiceStick Light Gun 3D</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main class="vs-stage lg-stage">
+    <!-- 3D Photorealistic WebGL Canvas -->
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <!-- Crisp 2D Tactical Reticle, Hit-Marker & Floating Damage Overlay -->
+    <canvas id="hud-canvas" class="lg-hud-canvas"></canvas>
+
+    <!-- Loading Pill while 3D PBR models & HDRI stream in -->
+    <div class="lg-loading-pill" id="lg-loading">
+      <span class="lg-spin"></span>
+      <span id="lg-loading-text">正在加载 3D 实景靶场与 PBR 枪械模型…</span>
+    </div>
+
+    <!-- Top-Left Score, Combo & Mode Progress HUD -->
+    <div class="vs-hud-box lg-hud-left" id="hud-left" hidden>
+      <div class="lg-stat">
+        <span class="lg-label">得分</span>
+        <strong id="hud-score">0</strong>
+      </div>
+      <div class="lg-stat">
+        <span class="lg-label">连击</span>
+        <strong id="hud-combo">x1</strong>
+      </div>
+      <div class="lg-stat">
+        <span class="lg-label" id="hud-progress-label">剩余时间</span>
+        <strong id="hud-progress">60s</strong>
+      </div>
+      <div class="lg-stat">
+        <span class="lg-label">命中率</span>
+        <strong id="hud-acc">100%</strong>
+      </div>
+    </div>
+
+    <!-- Top-Right Weapon Switcher, Infinite Auto-Fire Telemetry & Sensitivity -->
+    <div class="vs-hud-box lg-hud-right" id="hud-right" hidden>
+      <div class="lg-ammo-row">
+        <div class="lg-weapon-badge">
+          <span class="lg-auto-dot" id="lg-auto-dot"></span>
+          <strong id="hud-weapon-name">M249 战术机枪</strong>
+          <span class="lg-inf-tag">FULL-AUTO · ∞ 无限子弹</span>
+        </div>
+        <button class="vs-btn lg-mini-btn" id="btn-lg-weapon" type="button" title="切换武器 (Q / 1 / 2)">⇄ 换枪</button>
+      </div>
+      <div class="lg-heat-bar" title="连发射速脉动">
+        <div class="lg-heat-fill" id="lg-heat-fill"></div>
+      </div>
+      <div class="lg-rocket-row">
+        <span class="lg-rocket-pill ready" id="hud-rocket-pill">🚀 火箭弹 READY（短按侧键 / 右键）</span>
+      </div>
+      <div class="lg-sens-row">
+        <span>灵敏度 <strong id="lg-sens-val">36</strong>°</span>
+        <input id="lg-sens" type="range" min="16" max="68" step="1" value="36" />
+        <button class="vs-btn lg-mini-btn" id="btn-lg-recenter" type="button" title="准星一键回中 (侧键 / R)">◎ 回中</button>
+      </div>
+    </div>
+
+    <!-- Start Overlay -->
+    <section class="vs-overlay" id="start-overlay">
+      <div class="vs-card lg-card">
+        <div class="lg-kicker">3D PBR TACTICAL RANGE · FULL-AUTO · 无限火力</div>
+        <h1>3D 实景体感机枪靶场</h1>
+        <p>
+          基于 <strong>Three.js PBR 光照 + Poly Haven 实景 3D 枪械/靶场模型 + HDRI 反射</strong>：<br/>
+          <strong>按住正面语音键</strong>触发<strong>全自动机枪无限连发</strong>，<strong>短按侧键</strong>发射<strong>3D 高爆火箭弹</strong>范围炸屏清场！
+        </p>
+
+        <div class="vs-pill-group" id="mode-pills">
+          <button class="vs-chip active" data-mode="arcade" type="button">🎯 3D 实战靶场 60s（钢靶/酒瓶/飞碟/避人质）</button>
+          <button class="vs-chip" data-mode="ducks" type="button">🦅 荒野飞禽狩猎（5 波 3D 振翅飞鸟）</button>
+          <button class="vs-chip" data-mode="crisis" type="button">⚡ 霓虹防线危机（3D 战术士兵/机甲爆头）</button>
+        </div>
+
+        <div class="vs-pill-group lg-weapon-pills" id="weapon-pills">
+          <button class="vs-chip active" data-weapon="lmg" type="button">🔥 7.62 重型机枪（高射速连发 · 强后坐力火光）</button>
+          <button class="vs-chip" data-weapon="smg" type="button">⚡ 全自动战术冲锋手枪（极速射速 · 轻巧跟手）</button>
+        </div>
+
+        <div class="lg-control-grid">
+          <div><span>🔥 按住连发</span><strong>按住语音键 / 鼠标左键 / 空格</strong></div>
+          <div><span>🚀 高爆火箭弹</span><strong>短按侧键 / 鼠标右键 / E</strong></div>
+          <div><span>⇄ 切换枪械</span><strong>按 Q / 1 / 2 或右上角换枪</strong></div>
+          <div><span>◎ 回中 / 菜单</span><strong>双击侧键快捷菜单 · 键盘 R 回中</strong></div>
+        </div>
+
+        <button class="vs-primary-btn" id="btn-start" type="button">🔥 端起机枪 · 开始扫射</button>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section class="vs-overlay" id="end-overlay" hidden>
+      <div class="vs-card lg-card">
+        <div class="lg-kicker" id="end-rank">SHARPSHOOTER · 重火力王牌</div>
+        <h1 id="end-title">射击结束！</h1>
+        <p id="end-summary">总得分 0 · 命中率 100%</p>
+        <div class="lg-end-stats" id="end-stats"></div>
+        <div class="vs-pill-group">
+          <button class="vs-primary-btn" id="btn-replay" type="button">↺ 再来一局</button>
+          <button class="vs-btn" id="btn-switch-mode" type="button">切换模式 / 枪械</button>
+          <a class="vs-btn" href="../?remote=1">← 返回大厅</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

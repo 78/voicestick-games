@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>体感定点投篮 · VoiceStick</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Top Arcade Scoreboard -->
+  <div class="vs-hud-box hoop-hud" id="hoop-hud" hidden>
+    <div class="hoop-stat">
+      <span>得分</span>
+      <strong id="hud-score">0</strong>
+    </div>
+    <div class="hoop-stat clock">
+      <span>倒计时</span>
+      <strong id="hud-time">60.0</strong>
+    </div>
+    <div class="hoop-stat">
+      <span>连中</span>
+      <strong id="hud-streak">0</strong>
+    </div>
+    <div class="hoop-stat">
+      <span>点位</span>
+      <strong id="hud-spot">1 / 5</strong>
+    </div>
+  </div>
+
+  <!-- Rack Ball Indicator -->
+  <div class="vs-hud-box hoop-rack" id="hoop-rack" hidden>
+    <div class="rack-label">当前投篮架（第 5 球为 2x 花球！）</div>
+    <div class="rack-balls" id="rack-balls"></div>
+    <div class="fire-badge" id="fire-badge" hidden>🔥 ON FIRE! 火力全开 x2</div>
+  </div>
+
+  <!-- Floating Callout -->
+  <div class="hoop-callout" id="hoop-callout" hidden></div>
+
+  <!-- Start / End Overlay -->
+  <div class="vs-overlay" id="start-overlay">
+    <div class="vs-card">
+      <div class="hoop-kicker">VOICESTICK ARCADE HOOPS 60S</div>
+      <h1 id="overlay-title">🏀 体感定点投篮</h1>
+      <p id="overlay-desc">
+        60 秒街机 5 点位投篮大赛！每个点位 5 球（第 5 球为 <strong>2x 彩球 Money Ball</strong>），
+        连续命中 3 球点燃 <strong>🔥 ON FIRE 火焰连击</strong>，空心刷网额外加分！
+      </p>
+      <div class="hoop-guide">
+        <div><strong>StickS3 体感</strong><span>按住语音键持球 → 手腕向上压腕甩出并在最高点松手投篮；Roll 微调左右打板！</span></div>
+        <div><strong>鼠标 / 键盘</strong><span>鼠标左右或 A/D 瞄准篮筐 → 按住空格/左键充能至绿色最佳弧线松开出手！</span></div>
+      </div>
+      <div class="hoop-summary" id="hoop-summary" hidden></div>
+      <button class="vs-primary-btn" id="btn-start" type="button">开始 60 秒挑战 🏀</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

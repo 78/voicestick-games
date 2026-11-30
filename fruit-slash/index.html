@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>居合切水果 · VoiceStick</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Live In-Game HUD -->
+  <div class="fs-hud-left vs-hud-box" id="hud-left" hidden>
+    <div class="fs-stat-row">
+      <div class="fs-stat">
+        <span class="fs-label">得分 SCORE</span>
+        <strong class="fs-value" id="hud-score">0</strong>
+      </div>
+      <div class="fs-stat">
+        <span class="fs-label">最高 BEST</span>
+        <strong class="fs-value fs-muted" id="hud-best">0</strong>
+      </div>
+      <div class="fs-stat">
+        <span class="fs-label">最大连斩</span>
+        <strong class="fs-value fs-gold" id="hud-max-combo">0x</strong>
+      </div>
+    </div>
+  </div>
+
+  <div class="fs-hud-right vs-hud-box" id="hud-right" hidden>
+    <div class="fs-timer-wrap">
+      <span class="fs-label" id="hud-mode-label">街机 60s</span>
+      <strong class="fs-timer" id="hud-timer">60.0</strong>
+    </div>
+    <button class="vs-btn fs-end-zen-btn" id="btn-end-zen" type="button" hidden>结束结算</button>
+  </div>
+
+  <!-- Iaido Spirit Gauge -->
+  <div class="fs-iaido-bar vs-hud-box" id="hud-iaido" hidden>
+    <div class="fs-iaido-head">
+      <span class="fs-iaido-title">⚡ 居合剑气</span>
+      <span class="fs-iaido-hint" id="iaido-status">蓄力中…</span>
+    </div>
+    <div class="fs-iaido-track">
+      <div class="fs-iaido-fill" id="iaido-fill"></div>
+    </div>
+  </div>
+
+  <!-- Start Overlay -->
+  <div class="vs-overlay" id="overlay-start">
+    <div class="vs-card fs-card">
+      <div class="fs-emblem">⚔️🍉</div>
+      <h1>居合切水果</h1>
+      <p>
+        高速挥动 <strong>StickS3</strong> 沿手腕方向劈开漫天水果！<br />
+        按住 <strong>语音键 / Space</strong> 触发<strong>居合子弹时间蓄力</strong>，松手或快挥斩出全屏猩红一闪！
+      </p>
+      <div class="vs-pill-group" id="mode-selector">
+        <button class="vs-chip active" data-mode="arcade" type="button">🔥 街机 60 秒（含炸弹）</button>
+        <button class="vs-chip" data-mode="zen" type="button">🌸 禅意无限（无炸弹）</button>
+      </div>
+      <div class="fs-tips-grid">
+        <div class="fs-tip">
+          <strong>StickS3 体感</strong>
+          <span>高速挥砍 8 方向切果<br />按住语音键蓄力居合</span>
+        </div>
+        <div class="fs-tip">
+          <strong>鼠标 / 键盘</strong>
+          <span>拖动鼠标划切水果<br />WASD/方向键 8 向斩 · Space 居合</span>
+        </div>
+      </div>
+      <button class="vs-primary-btn fs-start-btn" id="btn-start" type="button">⚔️ 拔刀出鞘</button>
+    </div>
+  </div>
+
+  <!-- End / Summary Overlay -->
+  <div class="vs-overlay" id="overlay-end" hidden>
+    <div class="vs-card fs-card">
+      <div class="fs-rank-badge" id="end-rank">居合剑豪</div>
+      <h1 id="end-title">时间到！</h1>
+      <div class="fs-summary-grid">
+        <div class="fs-sum-item">
+          <span>最终得分</span>
+          <strong id="end-score">0</strong>
+        </div>
+        <div class="fs-sum-item">
+          <span>切开水果</span>
+          <strong id="end-sliced">0</strong>
+        </div>
+        <div class="fs-sum-item">
+          <span>最高连斩</span>
+          <strong id="end-combo">0x</strong>
+        </div>
+        <div class="fs-sum-item">
+          <span>居合一闪</span>
+          <strong id="end-iaido">0 次</strong>
+        </div>
+      </div>
+      <p class="fs-new-record" id="end-record" hidden>🏆 新纪录达成！</p>
+      <div class="vs-pill-group" id="end-mode-selector">
+        <button class="vs-chip active" data-mode="arcade" type="button">🔥 街机 60s</button>
+        <button class="vs-chip" data-mode="zen" type="button">🌸 禅意无限</button>
+      </div>
+      <button class="vs-primary-btn fs-start-btn" id="btn-replay" type="button">⚔️ 再斩一局</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

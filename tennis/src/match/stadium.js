@@ -48,6 +48,7 @@ export class CoastalStadiumScene {
     this.cheerTimer = 0;
     this.dustPuffs = [];
     this.sparkRings = [];
+    this.groundRings = [];
 
     this.buildSkyAndLights();
     this.buildCourtAndNet();
@@ -479,6 +480,36 @@ export class CoastalStadiumScene {
     });
   }
 
+  spawnSplitStepRing(x, z) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.22, 0.42, 36),
+      new THREE.MeshBasicMaterial({ color: 0xffd54f, transparent: true, opacity: 0.95, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.028, z);
+    this.scene.add(ring);
+    this.groundRings.push({ mesh: ring, age: 0, life: 0.48 });
+
+    // Radial burst of golden-tinted sneaker dust puffs around feet
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const puff = new THREE.Mesh(
+        new THREE.SphereGeometry(0.12, 8, 6),
+        new THREE.MeshBasicMaterial({ color: 0xffe89e, transparent: true, opacity: 0.68 })
+      );
+      puff.position.set(x + Math.cos(ang) * 0.32, 0.09, z + Math.sin(ang) * 0.32);
+      this.scene.add(puff);
+      this.dustPuffs.push({
+        mesh: puff,
+        vx: Math.cos(ang) * 1.9,
+        vy: 0.65 + Math.random() * 0.35,
+        vz: Math.sin(ang) * 1.9,
+        age: 0,
+        life: 0.44,
+      });
+    }
+  }
+
   triggerCrowdCheer(duration = 1.6) {
     this.cheerTimer = Math.max(this.cheerTimer, duration);
   }
@@ -559,6 +590,23 @@ export class CoastalStadiumScene {
         const sc = 0.7 + u * 3.4;
         s.mesh.scale.set(sc, sc, 1);
         s.mesh.material.opacity = (1 - u) * 0.95;
+      }
+    }
+
+    // Update split-step golden ground rings
+    for (let i = this.groundRings.length - 1; i >= 0; i--) {
+      const g = this.groundRings[i];
+      g.age += dt;
+      if (g.age >= g.life) {
+        this.scene.remove(g.mesh);
+        g.mesh.geometry.dispose();
+        g.mesh.material.dispose();
+        this.groundRings.splice(i, 1);
+      } else {
+        const u = g.age / g.life;
+        const sc = 0.8 + u * 3.8;
+        g.mesh.scale.set(sc, sc, 1);
+        g.mesh.material.opacity = (1 - u) * 0.9;
       }
     }
 

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>体感剑道对决 · VoiceStick</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Top Duel HUD -->
+  <div class="sw-hud vs-hud-box" id="hud-duel" hidden>
+    <div class="sw-fighter sw-p1">
+      <div class="sw-f-head">
+        <strong id="p1-name">P1 苍蓝剑客</strong>
+        <span class="sw-rounds" id="p1-rounds">○○</span>
+      </div>
+      <div class="sw-hearts" id="p1-hearts">♥♥♥♥♥</div>
+      <div class="sw-stance" id="p1-stance">姿态: | 竖剑</div>
+    </div>
+
+    <div class="sw-center-round">
+      <span class="sw-round-lbl" id="hud-round">ROUND 1</span>
+      <strong class="sw-timer" id="hud-timer">60</strong>
+      <span class="sw-rule-hint">垂直格挡 · 击落擂台或清零 HP 胜</span>
+    </div>
+
+    <div class="sw-fighter sw-p2">
+      <div class="sw-f-head">
+        <span class="sw-rounds" id="p2-rounds">○○</span>
+        <strong id="p2-name">AI 绯红剑豪</strong>
+      </div>
+      <div class="sw-hearts" id="p2-hearts">♥♥♥♥♥</div>
+      <div class="sw-stance" id="p2-stance">姿态: | 竖剑</div>
+    </div>
+  </div>
+
+  <!-- Start Overlay -->
+  <div class="vs-overlay" id="overlay-start">
+    <div class="vs-card sw-card">
+      <div class="sw-emblem">⚔️🔥</div>
+      <h1>体感剑道对决</h1>
+      <p>
+        实时同步剑身角度，践行<strong>垂直格挡法则</strong>：<strong>横剑挡竖劈、竖剑挡横斩、左斜挡右斜</strong>！<br />
+        按住 <strong>语音键</strong> 举剑格挡弹反触发硬直破绽，挥剑将对手击落云端擂台或清零 5 颗红心（三局两胜）！
+      </p>
+
+      <div class="vs-pill-group" id="mode-selector">
+        <button class="vs-chip active" data-mode="ai" type="button">🤖 1P 挑战 AI</button>
+        <button class="vs-chip" data-mode="pvp" type="button">⚔️ 2P 本地双机 PK</button>
+      </div>
+
+      <div class="vs-pill-group" id="rank-selector">
+        <button class="vs-chip" data-rank="novice" type="button">🎋 初段门生</button>
+        <button class="vs-chip active" data-rank="master" type="button">🔥 剑道师范</button>
+        <button class="vs-chip" data-rank="grandmaster" type="button">👑 无双剑圣</button>
+      </div>
+
+      <div class="sw-tips-grid">
+        <div class="sw-tip">
+          <strong>StickS3 体感 (支持单/双机)</strong>
+          <span>转动手腕切换 横/竖/斜 剑姿<br />按住语音键格挡 · 高速挥剑斩击</span>
+        </div>
+        <div class="sw-tip">
+          <strong>键鼠试玩 / 双人键盘</strong>
+          <span>P1: 鼠标瞄准点击 或 I/K/J/L + Space 格挡<br />P2 (2P): 方向键斩/变招 + Enter 格挡</span>
+        </div>
+      </div>
+
+      <button class="vs-primary-btn sw-start-btn" id="btn-start" type="button">⚔️ 登台决斗</button>
+    </div>
+  </div>
+
+  <!-- End Match Overlay -->
+  <div class="vs-overlay" id="overlay-end" hidden>
+    <div class="vs-card sw-card">
+      <div class="sw-badge" id="end-badge">DUEL CHAMPION</div>
+      <h1 id="end-title">P1 胜利！</h1>
+      <div class="sw-final-score" id="end-score">2 : 0</div>
+      <div class="sw-summary-grid">
+        <div class="sw-sum-item">
+          <span>完美弹反</span>
+          <strong id="end-parries">0 次</strong>
+        </div>
+        <div class="sw-sum-item">
+          <span>破绽反击</span>
+          <strong id="end-counters">0 次</strong>
+        </div>
+      </div>
+      <div class="vs-pill-group" id="end-mode-selector">
+        <button class="vs-chip active" data-mode="ai" type="button">🤖 1P 挑战 AI</button>
+        <button class="vs-chip" data-mode="pvp" type="button">⚔️ 2P 双人 PK</button>
+      </div>
+      <button class="vs-primary-btn sw-start-btn" id="btn-replay" type="button">⚔️ 再战三合</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

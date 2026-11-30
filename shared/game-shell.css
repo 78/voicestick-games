@@ -1,0 +1,495 @@
+/* Shared VoiceStick Game Shell HUD & Layout Tokens */
+:root {
+  --vs-bg: #0b111a;
+  --vs-panel: rgba(15, 24, 38, 0.84);
+  --vs-border: rgba(255, 255, 255, 0.11);
+  --vs-text: #eef5fc;
+  --vs-muted: #92a4b8;
+  --vs-accent: #66c0f4;
+  --vs-green: #34f5a8;
+  --vs-warn: #fbbf24;
+  --vs-danger: #f87171;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--vs-bg);
+  color: var(--vs-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.vs-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  height: 54px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: linear-gradient(180deg, rgba(11, 17, 26, 0.92), rgba(11, 17, 26, 0.55));
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.vs-top-left,
+.vs-top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vs-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.vs-game-title {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #fff;
+}
+
+.vs-game-sub {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vs-accent);
+  opacity: 0.9;
+}
+
+.vs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--vs-border);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--vs-text);
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.vs-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: var(--vs-accent);
+}
+
+.vs-btn:active {
+  transform: scale(0.96);
+}
+
+.vs-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--vs-border);
+  font-size: 12px;
+  color: var(--vs-muted);
+  white-space: nowrap;
+}
+
+.vs-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #64748b;
+  flex-shrink: 0;
+}
+
+.vs-dot.live {
+  background: var(--vs-green);
+  box-shadow: 0 0 10px var(--vs-green);
+}
+
+.vs-dot.warn {
+  background: var(--vs-warn);
+  box-shadow: 0 0 10px var(--vs-warn);
+}
+
+.vs-controls-hint {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(11, 17, 26, 0.78);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #bfd0e2;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.vs-stage {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+}
+
+.vs-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.vs-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 13, 22, 0.72);
+  backdrop-filter: blur(8px);
+  padding: 20px;
+}
+
+.vs-overlay[hidden] {
+  display: none !important;
+}
+
+.vs-card {
+  width: min(540px, 94vw);
+  padding: 28px 28px 24px;
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(22, 34, 52, 0.96), rgba(12, 20, 32, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.58);
+  text-align: center;
+}
+
+.vs-card h1 {
+  margin: 0 0 8px;
+  font-size: 28px;
+  font-weight: 850;
+  letter-spacing: 0.02em;
+}
+
+.vs-card p {
+  margin: 0 0 18px;
+  color: var(--vs-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.vs-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 26px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, var(--vs-accent), #3b82f6);
+  color: #06101b;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(102, 192, 244, 0.35);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.vs-primary-btn:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.vs-pill-group {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.vs-chip {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--vs-border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--vs-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vs-chip.active {
+  background: rgba(102, 192, 244, 0.22);
+  border-color: var(--vs-accent);
+  color: #fff;
+}
+
+.vs-hud-box {
+  position: fixed;
+  z-index: 45;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--vs-panel);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--vs-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+@media (max-width: 720px) {
+  .vs-game-sub,
+  .vs-controls-hint {
+    display: none;
+  }
+}
+
+/* Grip Calibration Modal & Toast */
+.vs-calib-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(6, 11, 18, 0.78);
+  backdrop-filter: blur(10px);
+}
+
+.vs-calib-overlay[hidden] {
+  display: none !important;
+}
+
+.vs-calib-card {
+  width: min(490px, 94vw);
+  padding: 26px 28px 24px;
+  border-radius: 20px;
+  background: linear-gradient(155deg, rgba(20, 32, 49, 0.98), rgba(11, 18, 30, 0.98));
+  border: 1px solid rgba(102, 192, 244, 0.32);
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.65);
+  text-align: center;
+}
+
+.vs-calib-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--vs-accent);
+  margin-bottom: 6px;
+}
+
+.vs-calib-card h2 {
+  margin: 0 0 10px;
+  font-size: 24px;
+  font-weight: 850;
+}
+
+.vs-calib-desc {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--vs-muted);
+}
+
+.vs-calib-scope {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 14px;
+  margin-bottom: 20px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.vs-bubble-ring {
+  position: relative;
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  border: 2px solid rgba(102, 192, 244, 0.45);
+  background: radial-gradient(circle, rgba(102, 192, 244, 0.14), rgba(0, 0, 0, 0.35));
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.vs-bubble-cross-h,
+.vs-bubble-cross-v {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.vs-bubble-cross-h {
+  width: 100%;
+  height: 1px;
+}
+
+.vs-bubble-cross-v {
+  height: 100%;
+  width: 1px;
+}
+
+.vs-bubble-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--vs-green);
+  box-shadow: 0 0 16px var(--vs-green);
+  transition: transform 0.06s linear;
+}
+
+.vs-calib-readout {
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--vs-muted);
+  min-width: 150px;
+}
+
+.vs-calib-readout strong {
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.vs-calib-state {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--vs-accent);
+}
+
+.vs-calib-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.vs-toast {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: rgba(16, 30, 46, 0.94);
+  border: 1px solid rgba(52, 245, 168, 0.48);
+  color: #e6fff5;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.vs-toast[hidden] {
+  display: none !important;
+}
+
+.vs-calib-steps {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  flex-wrap: wrap;
+}
+
+.vs-cstep {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--vs-muted);
+}
+
+.vs-cstep.active {
+  background: rgba(56, 232, 255, 0.18);
+  border-color: #38e8ff;
+  color: #ffffff;
+}
+
+.vs-cstep.done {
+  background: rgba(52, 245, 168, 0.18);
+  border-color: #34f5a8;
+  color: #b7ffe2;
+}
+
+/* Universal Side-Button Quick Menu */
+.vs-quick-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(6, 11, 18, 0.78);
+  backdrop-filter: blur(10px);
+}
+
+.vs-quick-overlay[hidden] {
+  display: none !important;
+}
+
+.vs-quick-card {
+  width: min(400px, 92vw);
+  padding: 24px;
+  border-radius: 20px;
+  background: linear-gradient(160deg, rgba(20, 32, 49, 0.98), rgba(10, 17, 28, 0.98));
+  border: 1px solid rgba(102, 192, 244, 0.32);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  text-align: center;
+}
+
+.vs-quick-card h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+
+.vs-quick-sub {
+  margin: 0 0 18px;
+  font-size: 12px;
+  color: var(--vs-muted);
+}
+
+.vs-quick-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vs-qm-btn {
+  height: 42px;
+  justify-content: center;
+  font-size: 14px;
+}
+
+.vs-qm-lobby {
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fecaca;
+}

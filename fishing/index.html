@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>体感垂钓大师 · VoiceStick</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Top-left gameplay HUD -->
+  <div class="vs-hud-box fish-hud-left" id="hud-left" hidden>
+    <div class="hud-row">
+      <div class="hud-stat">
+        <span class="hud-label">渔获积分</span>
+        <strong class="hud-val" id="hud-score">0</strong>
+      </div>
+      <div class="hud-stat">
+        <span class="hud-label">上钩条数</span>
+        <strong class="hud-val" id="hud-count">0</strong>
+      </div>
+      <div class="hud-stat" id="hud-timer-wrap" hidden>
+        <span class="hud-label">剩余时间</span>
+        <strong class="hud-val accent" id="hud-timer">03:00</strong>
+      </div>
+    </div>
+    <div class="phase-pill" id="hud-phase">准备抛竿</div>
+  </div>
+
+  <!-- Top-right encyclopedia toggle & compact status -->
+  <div class="fish-hud-right" id="hud-right" hidden>
+    <button class="vs-btn fish-dex-btn" id="btn-dex" type="button">📖 鱼类图鉴 <span id="dex-progress">0/5</span></button>
+    <button class="vs-btn" id="btn-mode-menu" type="button">⚙ 模式</button>
+  </div>
+
+  <!-- Action prompt banner -->
+  <div class="fish-banner" id="action-banner" hidden></div>
+
+  <!-- Encyclopedia Modal -->
+  <div class="vs-overlay" id="dex-overlay" hidden>
+    <div class="vs-card fish-dex-card">
+      <div class="fish-kicker">MASTER FISHING ENCYCLOPEDIA</div>
+      <h2>📖 海岸鱼类图鉴与体重纪录</h2>
+      <p class="dex-sub">抛得越远，深水区稀有大鱼出现概率越高！</p>
+      <div class="dex-grid" id="dex-grid"></div>
+      <button class="vs-primary-btn" id="btn-close-dex" type="button">返回垂钓</button>
+    </div>
+  </div>
+
+  <!-- Catch Reveal Modal -->
+  <div class="vs-overlay" id="catch-overlay" hidden>
+    <div class="vs-card fish-catch-card">
+      <div class="catch-rarity" id="catch-rarity">RARE CATCH</div>
+      <canvas id="catch-preview" width="260" height="120"></canvas>
+      <h1 id="catch-name">锦鲤</h1>
+      <div class="catch-stats">
+        <div class="catch-pill"><span>体重</span><strong id="catch-weight">3.42 kg</strong></div>
+        <div class="catch-pill"><span>积分</span><strong id="catch-points">+480</strong></div>
+      </div>
+      <div class="catch-record" id="catch-record" hidden>🏆 刷新个人最重纪录！</div>
+      <p id="catch-flavor"></p>
+      <button class="vs-primary-btn" id="btn-continue-fish" type="button">继续抛竿 🎣</button>
+    </div>
+  </div>
+
+  <!-- Start / End Overlay -->
+  <div class="vs-overlay" id="start-overlay">
+    <div class="vs-card">
+      <div class="fish-kicker">VOICESTICK 6-AXIS MOTION FISHING</div>
+      <h1 id="overlay-title">🎣 体感垂钓大师</h1>
+      <p id="overlay-desc">
+        四段真实体感垂钓：<strong>按住语音键甩杆抛钩</strong> → 静候浮漂下沉 →
+        <strong>咬钩瞬间上扬提竿</strong> → <strong>手腕画圈摇轮收线 + 左右倾角控张力遛鱼</strong>！
+      </p>
+      <div class="vs-pill-group" id="mode-group">
+        <button class="vs-chip active" data-mode="free" type="button">🌅 自由垂钓图鉴</button>
+        <button class="vs-chip" data-mode="tournament" type="button">🏆 3分钟钓王赛</button>
+      </div>
+      <div class="fish-guide-grid">
+        <div class="guide-item"><strong>1. 抛竿</strong><span>按住语音键前甩松开 / 按住空格蓄力松开</span></div>
+        <div class="guide-item"><strong>2. 咬钩提竿</strong><span>溅起水花时向上猛提 / 按空格或 W</span></div>
+        <div class="guide-item"><strong>3. 摇轮收线</strong><span>手腕画圆摇动 / 狂按空格或鼠标画圈</span></div>
+        <div class="guide-item"><strong>4. 反向压竿</strong><span>手腕 Roll 逆鱼方向压竿 / A、D 控张力</span></div>
+      </div>
+      <div class="result-summary" id="result-summary" hidden></div>
+      <button class="vs-primary-btn" id="btn-start" type="button">开始垂钓 🎣</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,140 @@
+:root {
+  --vs-accent: #a855f7;
+}
+
+.party-hud-left {
+  top: 66px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.party-hearts {
+  font-size: 18px;
+  letter-spacing: 3px;
+}
+
+.party-stats {
+  display: flex;
+  gap: 14px;
+}
+
+.party-stats div {
+  display: flex;
+  flex-direction: column;
+}
+
+.party-stats span {
+  font-size: 10px;
+  color: var(--vs-muted);
+}
+
+.party-stats strong {
+  font-size: 15px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.party-hud-right {
+  top: 66px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mode-tag {
+  font-size: 12px;
+  font-weight: 800;
+  color: #e9d5ff;
+}
+
+.mini-btn {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 11px;
+}
+
+.party-card {
+  width: min(640px, 94vw);
+}
+
+.card-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #c084fc;
+  margin-bottom: 6px;
+}
+
+.mode-switch {
+  margin-bottom: 18px;
+}
+
+.practice-header {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--vs-muted);
+  margin-bottom: 10px;
+}
+
+.practice-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.practice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.practice-card:hover {
+  transform: translateY(-2px);
+  border-color: #c084fc;
+  background: rgba(168, 85, 247, 0.22);
+}
+
+.p-ico {
+  font-size: 26px;
+}
+
+.practice-card strong {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.practice-card small {
+  font-size: 10px;
+  color: var(--vs-muted);
+}
+
+.go-big-score {
+  font-size: 52px;
+  font-weight: 900;
+  color: #fde047;
+  text-shadow: 0 0 28px rgba(250, 204, 21, 0.55);
+  margin: 4px 0 8px;
+}
+
+.go-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .practice-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

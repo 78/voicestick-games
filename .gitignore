@@ -1,0 +1,10 @@
+.DS_Store
+*.log
+*.tmp
+node_modules/
+server.mjs
+start-server.command
+assets/3d/light-gun/models/
+assets/3d/light-gun/textures/
+assets/3d/light-gun/hdri/
+assets/3d/light-gun/glbs/

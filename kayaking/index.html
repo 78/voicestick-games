@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>激流体感皮划艇 · RAPID KAYAKING</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="vs-stage">
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+  </main>
+
+  <!-- Live Racing HUD -->
+  <section class="ky-hud" id="ky-hud" hidden>
+    <div class="vs-hud-box ky-stat-box">
+      <div class="ky-label">净成绩 TIME</div>
+      <div class="ky-big-val" id="hud-time">00.00s</div>
+      <div class="ky-sub-row">
+        <span id="hud-bonus" class="ky-bonus">奖励 -0.0s</span>
+        <span id="hud-penalty" class="ky-penalty">罚时 +0.0s</span>
+      </div>
+    </div>
+
+    <div class="vs-hud-box ky-center-box">
+      <div class="ky-course-name" id="hud-course">翠谷溪流 · EMERALD VALLEY</div>
+      <div class="ky-progress-wrap">
+        <div class="ky-progress-bar" id="hud-progress"></div>
+      </div>
+      <div class="ky-meta-row">
+        <span>速度 <strong id="hud-speed">0</strong> km/h</span>
+        <span>·</span>
+        <span>回旋门 <strong id="hud-gates">0/10</strong></span>
+        <span>·</span>
+        <span>连击 <strong id="hud-combo">x0</strong></span>
+      </div>
+    </div>
+
+    <div class="vs-hud-box ky-paddle-box">
+      <div class="ky-paddle-head">
+        <span class="ky-label">划桨模式</span>
+        <span class="ky-mode-pill" id="hud-ctrl-mode">键盘 / 自适应</span>
+      </div>
+      <div class="ky-oar-meters">
+        <div class="ky-oar">
+          <span>左桨 L</span>
+          <div class="ky-bar"><div class="ky-fill left" id="bar-left"></div></div>
+        </div>
+        <div class="ky-oar">
+          <span>右桨 R</span>
+          <div class="ky-bar"><div class="ky-fill right" id="bar-right"></div></div>
+        </div>
+      </div>
+      <button class="vs-btn ky-mini-btn" id="btn-hud-menu" type="button">切换河道</button>
+    </div>
+  </section>
+
+  <!-- Start / Course Selection Overlay -->
+  <section class="vs-overlay" id="start-overlay">
+    <div class="vs-card ky-card">
+      <div class="ky-kicker">WHITEWATER SLALOM · DUAL / SINGLE STICK</div>
+      <h1>🛶 激流体感皮划艇</h1>
+      <p class="ky-lead">
+        真实皮划艇转向物理：<strong>左桨划水 → 船头右转</strong>，<strong>右桨划水 → 船头左转</strong>，<strong>双桨齐发 → 直线冲刺！</strong><br />
+        穿越绿色顺流门 (-2s) 与红色挑战门 (-4s)，躲避礁石与漩涡，刷新峡谷竞速纪录！
+      </p>
+
+      <div class="ky-section-title">选择白水河道</div>
+      <div class="vs-pill-group" id="course-select">
+        <button class="vs-chip active" data-course="valley" type="button">🌿 翠谷溪流 (1200m)</button>
+        <button class="vs-chip" data-course="gorge" type="button">🌊 白水峡谷 (1600m)</button>
+        <button class="vs-chip" data-course="devil" type="button">⚡ 狂澜魔鬼滩 (2000m)</button>
+      </div>
+
+      <div class="ky-section-title">操控模式</div>
+      <div class="vs-pill-group" id="ctrl-select">
+        <button class="vs-chip active" data-ctrl="auto" type="button">✨ 自动识别单/双机</button>
+        <button class="vs-chip" data-ctrl="dual" type="button">👐 双持双桨 (2台 StickS3)</button>
+        <button class="vs-chip" data-ctrl="single" type="button">☝️ 单持换侧划 (1台 StickS3)</button>
+      </div>
+
+      <div class="ky-guide-grid">
+        <div class="ky-guide-item">
+          <div class="ky-guide-head">🎯 VoiceStick 体感</div>
+          <p><b>双持</b>：左右手交替画圆后拉划桨，双臂同步后拉触发双桨冲刺。<br /><b>单持</b>：向左侧倾/右侧倾并向后划桨，按语音键双桨加速。</p>
+        </div>
+        <div class="ky-guide-item">
+          <div class="ky-guide-head">⌨️ 键盘操作</div>
+          <p>点击/连按 <b>A / ←</b> 左桨（船头右转）<br />点击/连按 <b>D / →</b> 右桨（船头左转）<br />点击 <b>W / Space</b> 双桨直冲！</p>
+        </div>
+      </div>
+
+      <div class="ky-lb-box">
+        <div class="ky-lb-title" id="start-lb-title">🏆 翠谷溪流 · 计时赛排行榜</div>
+        <div class="ky-lb-list" id="start-lb-list"></div>
+      </div>
+
+      <div class="ky-btn-row">
+        <button class="vs-primary-btn ky-primary-btn" id="btn-start" type="button">🌊 跃入激流出发</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Finish Overlay -->
+  <section class="vs-overlay" id="end-overlay" hidden>
+    <div class="vs-card ky-card">
+      <div class="ky-kicker" id="end-kicker">RUN COMPLETE</div>
+      <h1 id="end-title">🥇 激流金牌冲线！</h1>
+      <p id="end-subtitle"></p>
+
+      <div class="ky-stats-grid" id="end-stats"></div>
+
+      <div class="ky-lb-box">
+        <div class="ky-lb-title" id="end-lb-title">🏆 河道计时排行榜</div>
+        <div class="ky-lb-list" id="end-lb-list"></div>
+      </div>
+
+      <div class="ky-btn-row">
+        <button class="vs-primary-btn ky-primary-btn" id="btn-replay" type="button">🔄 再次挑战本河道</button>
+        <button class="vs-btn" id="btn-next-course" type="button">下一条河道 →</button>
+        <button class="vs-btn" id="btn-end-menu" type="button">返回选关</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>霓虹光剑音游 · Neon Saber — VoiceStick</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="gameCanvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Live Play HUD -->
+  <div class="bs-hud" id="playHud" hidden>
+    <div class="vs-hud-box bs-hud-left">
+      <div class="bs-track-head">
+        <span class="bs-track-name" id="hudTrackName">霓虹高速</span>
+        <span class="bs-mode-pill" id="hudModePill">单剑自适应</span>
+      </div>
+      <div class="bs-score-row">
+        <div>
+          <div class="bs-label">SCORE</div>
+          <div class="bs-score" id="hudScore">000000</div>
+        </div>
+        <div class="bs-combo-col">
+          <div class="bs-label">COMBO ×<span id="hudMult">1</span></div>
+          <div class="bs-combo" id="hudCombo">0</div>
+        </div>
+      </div>
+      <div class="bs-energy-wrap">
+        <div class="bs-energy-head">
+          <span>SABER ENERGY</span>
+          <span id="hudEnergyPct">80%</span>
+        </div>
+        <div class="bs-energy-track">
+          <div class="bs-energy-fill" id="hudEnergyFill"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="vs-hud-box bs-hud-right">
+      <div class="bs-lean-block">
+        <div class="bs-label">侧倾闪避 LEAN DODGE (Roll / Q·E)</div>
+        <div class="bs-lean-bar">
+          <div class="bs-lean-dot" id="hudLeanDot"></div>
+        </div>
+      </div>
+      <div class="bs-actions">
+        <button class="vs-btn" id="btnHudModeToggle" type="button">⚔️ 单剑/双剑</button>
+        <button class="vs-btn" id="btnRetry" type="button">↻ 重开</button>
+        <button class="vs-btn" id="btnMenu" type="button">≡ 选曲</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start / Track Select Overlay -->
+  <div class="vs-overlay" id="startOverlay">
+    <div class="vs-card bs-card">
+      <div class="bs-kicker">SYNTHWAVE 3D TUNNEL · AUTO SINGLE / DUAL SABER</div>
+      <h1>⚔️ 霓虹光剑音游</h1>
+      <p class="bs-desc">
+        按红蓝光块上的<strong>白色箭头方向</strong>高速挥剑劈裂，并<strong>左右侧倾</strong>躲避霓虹光墙！<br/>
+        自动识别 1 台（<strong>单剑自适应</strong>，不限颜色只看方向）或 2 台 StickS3（<strong>双剑双持</strong>，红左蓝右）！<br/>
+        <span class="bs-sub-hint">键盘/鼠标试玩：<strong>WASD</strong>(左红剑) &amp; <strong>方向键</strong>(右蓝剑) 或 <strong>鼠标滑砍</strong> · <strong>Q / E</strong> 侧倾闪避光墙</span>
+      </p>
+
+      <div class="bs-mode-switch" id="modeSwitch">
+        <button class="vs-chip active" data-saber="single" type="button">⚡ 单剑自适应 (1 台 StickS3)</button>
+        <button class="vs-chip" data-saber="dual" type="button">⚔️ 双剑双持 (红左 / 蓝右)</button>
+      </div>
+
+      <div class="track-list" id="trackList"></div>
+
+      <button class="vs-primary-btn bs-start-btn" id="btnStart" type="button">⚡ 点燃光剑 · 启动隧道</button>
+    </div>
+  </div>
+
+  <!-- Result Overlay -->
+  <div class="vs-overlay" id="resultOverlay" hidden>
+    <div class="vs-card bs-result-card">
+      <div class="bs-kicker" id="resTrackTitle">NEON HIGHWAY</div>
+      <div class="bs-res-top">
+        <div class="bs-res-rank" id="resRank">S</div>
+        <div class="bs-res-info">
+          <div class="bs-res-badge" id="resBadge">STAGE CLEARED!</div>
+          <div class="bs-res-score" id="resScore">184,200</div>
+          <div class="bs-res-sub" id="resSub">精准率 96.2% · 最大连斩 74</div>
+        </div>
+      </div>
+      <div class="bs-res-grid">
+        <div class="bs-r-item r-cut"><span>完美劈裂</span><strong id="resCuts">0</strong></div>
+        <div class="bs-r-item r-bad"><span>错向/漏切</span><strong id="resMiss">0</strong></div>
+        <div class="bs-r-item r-dodge"><span>光墙闪避</span><strong id="resDodges">0</strong></div>
+        <div class="bs-r-item r-mode"><span>光剑模式</span><strong id="resMode">单剑</strong></div>
+      </div>
+      <div class="bs-res-btns">
+        <button class="vs-primary-btn bs-start-btn" id="btnReplay" type="button">↻ 再战一曲</button>
+        <button class="vs-btn" id="btnBackMenu" type="button">♪ 切换曲目</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

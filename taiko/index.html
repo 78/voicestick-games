@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>体感太鼓达人 · Taiko Beats — VoiceStick</title>
+  <link rel="stylesheet" href="../shared/game-shell.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="vs-stage">
+    <canvas id="gameCanvas" class="vs-canvas"></canvas>
+  </div>
+
+  <!-- Live Play HUD -->
+  <div class="taiko-hud" id="playHud" hidden>
+    <div class="vs-hud-box taiko-hud-left">
+      <div class="taiko-song-meta">
+        <span class="taiko-song-name" id="hudSongName">祭典花火</span>
+        <span class="taiko-bpm-badge" id="hudBpm">112 BPM</span>
+      </div>
+      <div class="taiko-score-row">
+        <div>
+          <div class="taiko-label">SCORE</div>
+          <div class="taiko-score" id="hudScore">000000</div>
+        </div>
+        <div class="taiko-combo-wrap">
+          <div class="taiko-label">COMBO</div>
+          <div class="taiko-combo" id="hudCombo">0</div>
+        </div>
+      </div>
+      <div class="taiko-soul-wrap">
+        <div class="taiko-soul-header">
+          <span id="hudSoulLabel">魂 · SOUL GAUGE</span>
+          <span id="hudSoulPct">0%</span>
+        </div>
+        <div class="taiko-soul-track">
+          <div class="taiko-soul-fill" id="hudSoulFill"></div>
+          <div class="taiko-soul-clear-mark" title="过关线 75%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="vs-hud-box taiko-hud-right">
+      <div class="taiko-imu-meter" id="imuMeter">
+        <div class="taiko-imu-title">姿态分区 <span id="imuZoneTag" class="zone-don">咚 中心</span></div>
+        <div class="taiko-tilt-bar">
+          <span class="tilt-ka-l">咔</span>
+          <span class="tilt-don-c">咚</span>
+          <span class="tilt-ka-r">咔</span>
+          <div class="tilt-needle" id="tiltNeedle"></div>
+        </div>
+        <div class="taiko-imu-sub">峰值角速 <strong id="imuPeakDps">0</strong> °/s</div>
+      </div>
+      <div class="taiko-actions">
+        <button class="vs-btn" id="btnOffset" type="button" title="音画延迟微调">⏱ 延迟 0ms</button>
+        <button class="vs-btn" id="btnRetry" type="button">↻ 重开</button>
+        <button class="vs-btn" id="btnMenu" type="button">≡ 选曲</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start / Song Selection Overlay -->
+  <div class="vs-overlay" id="startOverlay">
+    <div class="vs-card taiko-card">
+      <div class="taiko-kicker">MATSURI RHYTHM · 6 轴急停鼓点</div>
+      <h1>🥁 体感太鼓达人</h1>
+      <p class="taiko-desc">
+        握持 StickS3 <strong>向下挥击并急停</strong>（&gt;300°/s）精准敲鼓：<br/>
+        <strong>正面直敲 = 红咚 (Don)</strong> ｜ <strong>手腕侧倾 ≥20° 或横挥 = 蓝咔 (Ka)</strong><br/>
+        <span class="taiko-sub-hint">键盘试玩：<strong>F / J</strong> 敲红咚 · <strong>D / K</strong> 敲蓝咔 · 也支持语音键咚 / 侧键咔</span>
+      </p>
+
+      <div class="song-list" id="songList"></div>
+
+      <div class="taiko-start-row">
+        <button class="vs-primary-btn taiko-start-btn" id="btnStart" type="button">🥁 开始祭典演奏</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Result Overlay -->
+  <div class="vs-overlay" id="resultOverlay" hidden>
+    <div class="vs-card taiko-result-card">
+      <div class="taiko-kicker" id="resSongTitle">FESTIVAL MATSURI</div>
+      <div class="res-rank-row">
+        <div class="res-rank" id="resRank">S</div>
+        <div class="res-summary">
+          <div class="res-badge" id="resClearBadge">祭典通关 CLEAR!</div>
+          <div class="res-score" id="resScore">128,450</div>
+          <div class="res-acc" id="resAcc">精准度 97.4% · 最大连击 86</div>
+        </div>
+      </div>
+      <div class="res-grid">
+        <div class="res-stat good-perfect"><span>良 PERFECT</span><strong id="resPerfect">0</strong></div>
+        <div class="res-stat good-ok"><span>可 GOOD</span><strong id="resGood">0</strong></div>
+        <div class="res-stat good-miss"><span>不可 MISS</span><strong id="resMiss">0</strong></div>
+        <div class="res-stat good-roll"><span>黄金连打</span><strong id="resRoll">0</strong></div>
+      </div>
+      <div class="res-actions">
+        <button class="vs-primary-btn taiko-start-btn" id="btnPlayAgain" type="button">↻ 再打一遍</button>
+        <button class="vs-btn" id="btnBackSongs" type="button">♪ 切换曲目</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

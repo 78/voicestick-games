@@ -1,0 +1,433 @@
+/* Taiko Beats — Matsuri Festival Styles */
+:root {
+  --taiko-don: #f43f5e;
+  --taiko-ka: #38bdf8;
+  --taiko-gold: #fbbf24;
+  --taiko-cream: #fff7ed;
+}
+
+.taiko-hud {
+  position: fixed;
+  top: 64px;
+  left: 16px;
+  right: 16px;
+  z-index: 45;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.taiko-hud .vs-hud-box {
+  position: static;
+  pointer-events: auto;
+}
+
+.taiko-hud-left {
+  min-width: 280px;
+  background: rgba(24, 12, 22, 0.84);
+  border-color: rgba(244, 63, 94, 0.35);
+}
+
+.taiko-song-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.taiko-song-name {
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--taiko-cream);
+}
+
+.taiko-bpm-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(244, 63, 94, 0.22);
+  color: #fda4af;
+  border: 1px solid rgba(244, 63, 94, 0.4);
+}
+
+.taiko-score-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+
+.taiko-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #fda4af;
+  opacity: 0.85;
+}
+
+.taiko-score {
+  font-size: 26px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: #fff;
+  text-shadow: 0 0 14px rgba(244, 63, 94, 0.5);
+}
+
+.taiko-combo-wrap {
+  text-align: right;
+}
+
+.taiko-combo {
+  font-size: 26px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--taiko-gold);
+  text-shadow: 0 0 12px rgba(251, 191, 36, 0.65);
+}
+
+.taiko-soul-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.taiko-soul-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.taiko-soul-track {
+  position: relative;
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.taiko-soul-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f43f5e, #fb923c, #fde047);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.8);
+  transition: width 0.12s ease-out;
+}
+
+.taiko-soul-fill.fever {
+  background: linear-gradient(90deg, #fbbf24, #fef08a, #f43f5e, #fbbf24);
+  background-size: 200% 100%;
+  animation: feverShift 0.9s linear infinite;
+}
+
+@keyframes feverShift {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.taiko-soul-clear-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 75%;
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 0 6px #fff;
+}
+
+.taiko-hud-right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-end;
+  background: rgba(24, 12, 22, 0.84);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.taiko-imu-meter {
+  width: 200px;
+}
+
+.taiko-imu-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #e2e8f0;
+  margin-bottom: 5px;
+}
+
+.zone-don {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(244, 63, 94, 0.25);
+  border: 1px solid #f43f5e;
+  color: #fecdd3;
+  font-weight: 800;
+}
+
+.zone-ka {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.25);
+  border: 1px solid #38bdf8;
+  color: #bae6fd;
+  font-weight: 800;
+}
+
+.taiko-tilt-bar {
+  position: relative;
+  height: 16px;
+  border-radius: 8px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 32.5% 35% 32.5%;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.tilt-ka-l, .tilt-ka-r {
+  background: rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
+}
+
+.tilt-don-c {
+  background: rgba(244, 63, 94, 0.34);
+  color: #fecdd3;
+}
+
+.tilt-needle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 4px;
+  margin-left: -2px;
+  background: #fff;
+  box-shadow: 0 0 8px #fff;
+  border-radius: 2px;
+}
+
+.taiko-imu-sub {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #cbd5e1;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.taiko-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* Cards */
+.taiko-card {
+  width: min(620px, 95vw);
+  background: linear-gradient(155deg, rgba(46, 16, 30, 0.96), rgba(16, 12, 26, 0.97));
+  border: 1px solid rgba(244, 63, 94, 0.42);
+}
+
+.taiko-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--taiko-gold);
+  margin-bottom: 6px;
+}
+
+.taiko-desc {
+  font-size: 13.5px !important;
+  color: #f1d4dc !important;
+  margin-bottom: 16px !important;
+}
+
+.taiko-sub-hint {
+  display: inline-block;
+  margin-top: 5px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.song-list {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+  text-align: left;
+}
+
+.song-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.song-card:hover {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.55);
+  transform: translateY(-1px);
+}
+
+.song-card.active {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.28), rgba(251, 146, 60, 0.18));
+  border-color: #fb7185;
+  box-shadow: 0 0 24px rgba(244, 63, 94, 0.28);
+}
+
+.song-card-title {
+  font-size: 15px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.song-card-sub {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-top: 3px;
+}
+
+.song-card-right {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.song-stars {
+  font-size: 13px;
+  color: var(--taiko-gold);
+  letter-spacing: 0.06em;
+}
+
+.song-bpm {
+  font-size: 11px;
+  color: #fda4af;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.taiko-start-btn {
+  background: linear-gradient(135deg, #f43f5e, #fb923c);
+  color: #fff;
+  box-shadow: 0 10px 28px rgba(244, 63, 94, 0.45);
+}
+
+/* Result Card */
+.taiko-result-card {
+  width: min(560px, 94vw);
+  background: linear-gradient(155deg, rgba(46, 16, 30, 0.96), rgba(14, 14, 28, 0.97));
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.res-rank-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  margin: 14px 0 20px;
+}
+
+.res-rank {
+  width: 96px;
+  height: 96px;
+  border-radius: 22px;
+  display: grid;
+  place-items: center;
+  font-size: 56px;
+  font-weight: 950;
+  background: linear-gradient(135deg, #fbbf24, #f97316);
+  color: #1c0a12;
+  box-shadow: 0 0 34px rgba(251, 191, 36, 0.55);
+}
+
+.res-summary {
+  text-align: left;
+}
+
+.res-badge {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(52, 245, 168, 0.2);
+  color: #34f5a8;
+  border: 1px solid rgba(52, 245, 168, 0.45);
+  margin-bottom: 6px;
+}
+
+.res-score {
+  font-size: 32px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+.res-acc {
+  font-size: 13px;
+  color: #e2e8f0;
+  margin-top: 2px;
+}
+
+.res-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.res-stat {
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.res-stat span {
+  display: block;
+  font-size: 11px;
+  color: #cbd5e1;
+  margin-bottom: 4px;
+}
+
+.res-stat strong {
+  font-size: 20px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.good-perfect strong { color: #fde047; }
+.good-ok strong { color: #38bdf8; }
+.good-miss strong { color: #f87171; }
+.good-roll strong { color: #fb923c; }
+
+.res-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .taiko-hud-right { display: none; }
+  .res-grid { grid-template-columns: repeat(2, 1fr); }
+}
