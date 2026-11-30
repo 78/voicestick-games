@@ -3,13 +3,23 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>体感派对大作战 · Motion Party Microgames</title>
+  <title>3D 体感派对大作战 · Motion Party 3D Kitchen PBR</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="party-hud-canvas"></canvas>
+    <div id="party-loading" class="party-loading-pill">🍳 正在载入 3D 厨房派对道具与 PBR 材质…</div>
   </div>
 
   <!-- Party HUD -->
@@ -30,10 +40,10 @@
   <!-- Start / Stage Select Overlay -->
   <div class="vs-overlay" id="start-overlay">
     <div class="vs-card party-card">
-      <div class="card-kicker">WARIOWARE-STYLE 6-AXIS PARTY · 5 MICROGAMES</div>
+      <div class="card-kicker">WARIOWARE-STYLE 3D KITCHEN PARTY · 5 MICROGAMES</div>
       <h1>体感派对大作战</h1>
       <p>
-        5～7 秒一关的高能体感微游戏连发！4 颗红心护航，每通关 5 局<strong>节奏加速</strong>！全套支持真实 <strong>StickS3 六轴动作</strong>与<strong>键鼠直玩</strong>。
+        5～7 秒一关的高能 3D 阳光厨房体感微游戏连发！4 颗红心护航，每通关 5 局<strong>节奏加速</strong>！全套支持真实 <strong>StickS3 六轴动作</strong>与<strong>键鼠直玩</strong>。
       </p>
 
       <div class="mode-switch">

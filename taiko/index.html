@@ -3,13 +3,23 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>体感太鼓达人 · Taiko Beats — VoiceStick</title>
+  <title>3D 体感太鼓达人 · Taiko Beats 3D PBR — VoiceStick</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
-    <canvas id="gameCanvas" class="vs-canvas"></canvas>
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="taiko-hud-canvas"></canvas>
+    <div id="taiko-loading" class="taiko-loading-pill">🏮 正在点亮 3D 祭典神社太鼓舞台…</div>
   </div>
 
   <!-- Live Play HUD -->
@@ -63,7 +73,7 @@
   <!-- Start / Song Selection Overlay -->
   <div class="vs-overlay" id="startOverlay">
     <div class="vs-card taiko-card">
-      <div class="taiko-kicker">MATSURI RHYTHM · 6 轴急停鼓点</div>
+      <div class="taiko-kicker">MATSURI 3D PBR SHRINE · 6 轴急停鼓点</div>
       <h1>🥁 体感太鼓达人</h1>
       <p class="taiko-desc">
         握持 StickS3 <strong>向下挥击并急停</strong>（&gt;300°/s）精准敲鼓：<br/>

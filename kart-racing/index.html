@@ -3,13 +3,23 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>体感方向盘赛车 · Motion Kart</title>
+  <title>3D 体感方向盘赛车 · Motion Kart 3D PBR</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="kart-hud-canvas"></canvas>
+    <div id="kart-loading" class="kart-loading-pill">🏎️ 正在载入 3D 开源赛车模型…</div>
   </div>
 
   <!-- Race HUD -->

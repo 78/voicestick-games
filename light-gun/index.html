@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D 实景体感机枪靶场 · VoiceStick Light Gun 3D</title>
+  <title>3D 开放战区体感机枪 · 抢滩登陆 & 苍穹空战</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
   <script type="importmap">
@@ -74,32 +74,33 @@
     <!-- Start Overlay -->
     <section class="vs-overlay" id="start-overlay">
       <div class="vs-card lg-card">
-        <div class="lg-kicker">3D PBR TACTICAL RANGE · FULL-AUTO · 无限火力</div>
-        <h1>3D 实景体感机枪靶场</h1>
+        <div class="lg-kicker">3D OPEN-WORLD BATTLEFIELD · FULL-AUTO · 无限火力 + 火箭弹</div>
+        <h1>3D 开放战区体感机枪</h1>
         <p>
-          基于 <strong>Three.js PBR 光照 + Poly Haven 实景 3D 枪械/靶场模型 + HDRI 反射</strong>：<br/>
-          <strong>按住正面语音键</strong>触发<strong>全自动机枪无限连发</strong>，<strong>短按侧键</strong>发射<strong>3D 高爆火箭弹</strong>范围炸屏清场！
+          <strong>Three.js PBR 开放海空战场 + Poly Haven 实景 3D 枪械与地貌</strong>：<br/>
+          <strong>按住正面语音键</strong>触发<strong>全自动机枪无限连发</strong>，<strong>短按侧键</strong>发射<strong>3D 高爆防空/反舰火箭弹</strong>范围清场！
         </p>
 
-        <div class="vs-pill-group" id="mode-pills">
-          <button class="vs-chip active" data-mode="arcade" type="button">🎯 3D 实战靶场 60s（钢靶/酒瓶/飞碟/避人质）</button>
+        <div class="vs-pill-group lg-mode-grid" id="mode-pills">
+          <button class="vs-chip active" data-mode="beachhead" type="button">🏖️ 抢滩登陆战（海岸碉堡守卫 · 登陆艇/步兵/装甲）</button>
+          <button class="vs-chip" data-mode="aircombat" type="button">✈️ 苍穹防空空战（航母甲板 · 战机/武直/拦截导弹）</button>
+          <button class="vs-chip" data-mode="arcade" type="button">🎯 室内实战靶场 60s（钢靶/酒瓶/飞碟/避人质）</button>
           <button class="vs-chip" data-mode="ducks" type="button">🦅 荒野飞禽狩猎（5 波 3D 振翅飞鸟）</button>
-          <button class="vs-chip" data-mode="crisis" type="button">⚡ 霓虹防线危机（3D 战术士兵/机甲爆头）</button>
         </div>
 
         <div class="vs-pill-group lg-weapon-pills" id="weapon-pills">
-          <button class="vs-chip active" data-weapon="lmg" type="button">🔥 7.62 重型机枪（高射速连发 · 强后坐力火光）</button>
-          <button class="vs-chip" data-weapon="smg" type="button">⚡ 全自动战术冲锋手枪（极速射速 · 轻巧跟手）</button>
+          <button class="vs-chip active" data-weapon="lmg" type="button">🔥 7.62 重型机枪（高威力重火力 · 强后坐力火光）</button>
+          <button class="vs-chip" data-weapon="smg" type="button">⚡ 全自动冲锋手枪（极速射速 · 轻巧跟手）</button>
         </div>
 
         <div class="lg-control-grid">
           <div><span>🔥 按住连发</span><strong>按住语音键 / 鼠标左键 / 空格</strong></div>
-          <div><span>🚀 高爆火箭弹</span><strong>短按侧键 / 鼠标右键 / E</strong></div>
+          <div><span>🚀 高爆火箭弹</span><strong>短按侧键 / 鼠标右键 / E（近炸清场）</strong></div>
           <div><span>⇄ 切换枪械</span><strong>按 Q / 1 / 2 或右上角换枪</strong></div>
           <div><span>◎ 回中 / 菜单</span><strong>双击侧键快捷菜单 · 键盘 R 回中</strong></div>
         </div>
 
-        <button class="vs-primary-btn" id="btn-start" type="button">🔥 端起机枪 · 开始扫射</button>
+        <button class="vs-primary-btn" id="btn-start" type="button">🔥 进入战区 · 火力全开</button>
       </div>
     </section>
 

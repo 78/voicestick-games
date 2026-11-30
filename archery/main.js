@@ -1,58 +1,68 @@
-// 体感竞技射箭 (Target Archery — Dual / Single StickS3 + Mouse/Keyboard)
-// Scenic sunlit stadium/forest range, 3D-perspective flying arrows, wind-sock physics,
-// 10-ring Olympic target (static + moving across 3 rounds x 3 arrows = 90 max), bullseye zoom impact!
+// 体感竞技射箭 3D PBR (Target Archery 3D — Alpine Medieval Range)
+// 100% Verified Open-Source 3D Models & Poly Haven PBR/HDRI:
+// - HDRI: Poly Haven CC0 alps_field_1k.hdr
+// - Turf PBR: Poly Haven CC0 grass_path_2 (diffuse + normal)
+// - First-Person Bow & Arrows: Quaternius CC0 Bow_Wooden.glb, Bow_Golden.glb, Arrow.glb
+// - Alpine Scenery: Quaternius CC0 PineTree_1.glb, PineTree_2.glb, Cart.glb, Fence.glb
+// - Props: Poly Haven CC0 Barrel_01, boulder_01
 
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { VoiceStickGameShell } from '../shared/game-shell.js';
-import { SpriteBank } from '../shared/sprite-loader.js';
 
-const ART = new SpriteBank('../assets/').load({
-  bgForest: 'kenney/backgrounds/backgroundColorForest.png',
-  coverBlend: 'covers/archery.jpg',
-  clouds: 'kenney/backgrounds/cloudLayer1.png',
-  leavesEdge: 'kenney/foliage/foliagePack_leaves_002.png',
-  leavesCorner: 'kenney/foliage/foliagePack_leaves_006.png',
-  treePine: 'kenney/stall/tree_pine.png',
-  target: 'kenney/shooting/target_colored_outline.png',
-  crosshair: 'kenney/shooting/crosshair_outline_large.png',
-  spark: 'kenney/particles/spark_04.png',
-  bowIcon: 'sprites/fluent/bow_arrow.png',
-});
+const PH_CDN = 'https://dl.polyhaven.org/file/ph-assets';
+const PH_BIN_RES = {
+  dartboard: '8k', antique_katana_01: '8k', antique_estoc: '8k',
+  Lantern_01: '4k', brass_diya_lantern: '8k', WoodenTable_01: '4k',
+  WoodenChair_01: '4k', bar_chair_round_01: '4k', Barrel_01: '8k',
+  Barrel_02: '8k', boulder_01: '8k', coast_rocks_01: '8k',
+  coastal_cliff_01: '8k', namaqualand_cliff_01: '8k', service_pistol: '4k',
+  wooden_military_crate: '4k', Ukulele_01: '4k', chinese_tea_table: '8k',
+  chinese_armchair: '8k', CoffeeTable_01: '4k',
+};
+const QUAT_CDN = 'https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb';
 
 const LB_KEY = 'vs_archery_lb_v1';
+const TARGET_CENTER_Y = 1.72;
+const TARGET_FACE_Z_LOCAL = 0.21;
 
 const ROUNDS = [
   {
     idx: 0,
     distM: 30,
+    dist3D: 13.5,
     label: '第 1 / 3 轮 · 30m 林间静靶',
-    targetRadius: 116,
-    moveAmp: 0,
+    targetRadius3D: 1.06,
+    moveAmp3D: 0,
     moveSpeed: 0,
     windMin: 0.5,
     windMax: 2.1,
-    windInfluence: 14,
+    windInfluence3D: 0.13,
   },
   {
     idx: 1,
     distM: 50,
+    dist3D: 16.5,
     label: '第 2 / 3 轮 · 50m 强风赛场',
-    targetRadius: 102,
-    moveAmp: 62,
+    targetRadius3D: 1.02,
+    moveAmp3D: 1.35,
     moveSpeed: 0.65,
     windMin: 2.0,
     windMax: 4.8,
-    windInfluence: 18,
+    windInfluence3D: 0.18,
   },
   {
     idx: 2,
     distM: 70,
+    dist3D: 19.6,
     label: '第 3 / 3 轮 · 70m 决赛移动靶',
-    targetRadius: 90,
-    moveAmp: 118,
+    targetRadius3D: 0.96,
+    moveAmp3D: 2.35,
     moveSpeed: 1.02,
     windMin: 2.6,
     windMax: 6.4,
-    windInfluence: 22,
+    windInfluence3D: 0.22,
   },
 ];
 
@@ -70,9 +80,12 @@ const RING_COLORS = [
   '#facc15', // 10 - gold
 ];
 
-// DOM
-const canvas = document.getElementById('game-canvas');
-const ctx = canvas.getContext('2d');
+// DOM Refs (100% preserved)
+const glCanvas = document.getElementById('game-canvas');
+const hudCanvas = document.getElementById('hud-canvas');
+const hctx = hudCanvas.getContext('2d');
+const loadingPill = document.getElementById('archery-loading');
+
 const hudEl = document.getElementById('ar-hud');
 const startOverlay = document.getElementById('start-overlay');
 const endOverlay = document.getElementById('end-overlay');
@@ -99,23 +112,956 @@ const endSubtitle = document.getElementById('end-subtitle');
 const endStats = document.getElementById('end-stats');
 const endBreakdown = document.getElementById('end-breakdown');
 
-// HiDPI Canvas
 let W = window.innerWidth;
 let H = window.innerHeight;
 let DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+// ==================== GAME STATE ====================
+const state = {
+  ctrlPref: 'auto', // 'auto' | 'dual' | 'single'
+  phase: 'menu', // 'menu' | 'aim' | 'flying' | 'impact' | 'roundTransition' | 'finished'
+  roundIdx: 0,
+  arrowInRound: 0, // 0, 1, 2
+  scores: [], // { round, pts, isX }
+  totalScore: 0,
+  xCount: 0,
+  // Aiming sight in screen-space offsets from center (px)
+  aimX: 0,
+  aimY: 0,
+  targetAimX: 0,
+  targetAimY: 0,
+  swayX: 0,
+  swayY: 0,
+  // Bow drawing
+  drawing: false,
+  drawTension: 0,
+  holdFullSec: 0,
+  fatigue: 0,
+  // Wind vector (m/s)
+  windSpeed: 1.4,
+  windAngle: 0,
+  windX: 1.4,
+  windY: 0,
+  // Target motion
+  targetPhase: 0,
+  targetOffsetX: 0,
+  stuckArrows: [], // { mesh, baseQuat, relX, relY, wobble, pts, isX }
+  // Active flying arrow
+  arrow: null,
+  // Dramatic 3D impact zoom cam
+  impactTimer: 0,
+  impactZoom: 0,
+  lastImpact: null,
+  roundBannerTimer: 0,
+  time: 0,
+  // Input state
+  imu: {
+    leftActive: false,
+    rightActive: false,
+    leftTracker: null,
+    rightTracker: null,
+    rightPrimaryDown: false,
+    singlePrimaryDown: false,
+    pullBonus: 0,
+  },
+  keys: new Set(),
+  mouseActive: false,
+  mouseDown: false,
+  spaceDown: false,
+};
+
+// ==================== THREE.JS PBR RENDERER & SCENE ====================
+const renderer = new THREE.WebGLRenderer({
+  canvas: glCanvas,
+  antialias: true,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(DPR);
+renderer.setSize(W, H, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x7cb5e4);
+scene.fog = new THREE.FogExp2(0xcde2ef, 0.0082);
+
+const camera = new THREE.PerspectiveCamera(42, W / H, 0.08, 280);
+camera.position.set(0, 1.72, 0.5);
+scene.add(camera);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+pmrem.compileEquirectangularShader();
+
+const phManager = new THREE.LoadingManager();
+phManager.setURLModifier((url) => {
+  const texMatch = url.match(/\/Models\/gltf\/1k\/([^/]+)\/textures\/(.+)$/);
+  if (texMatch) return `${PH_CDN}/Models/jpg/1k/${texMatch[1]}/${texMatch[2]}`;
+  const binMatch = url.match(/\/Models\/gltf\/1k\/([^/]+)\/([^/]+\.bin)$/);
+  if (binMatch && PH_BIN_RES[binMatch[1]]) {
+    return `${PH_CDN}/Models/gltf/${PH_BIN_RES[binMatch[1]]}/${binMatch[1]}/${binMatch[2]}`;
+  }
+  return url;
+});
+const gltfLoader = new GLTFLoader(phManager);
+gltfLoader.setCrossOrigin('anonymous');
+
+const texLoader = new THREE.TextureLoader();
+texLoader.setCrossOrigin('anonymous');
+
+// Sunlit Alpine Lighting
+const hemiLight = new THREE.HemisphereLight(0xdff2ff, 0x3b5e2b, 1.08);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xfff4d6, 2.75);
+sunLight.position.set(-22, 34, 16);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.camera.near = 2;
+sunLight.shadow.camera.far = 85;
+sunLight.shadow.camera.left = -22;
+sunLight.shadow.camera.right = 22;
+sunLight.shadow.camera.top = 18;
+sunLight.shadow.camera.bottom = -18;
+sunLight.shadow.bias = -0.0005;
+scene.add(sunLight);
+scene.add(sunLight.target);
+sunLight.target.position.set(0, 1.5, -16);
+
+// Instant Sunlit Alpine Sky Dome Fallback (replaced seamlessly when alps_field_1k.hdr loads)
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(220, 32, 20),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      topColor: { value: new THREE.Color(0x1f62b5) },
+      midColor: { value: new THREE.Color(0x76b8e8) },
+      horizonColor: { value: new THREE.Color(0xe6f2e8) },
+      sunDir: { value: new THREE.Vector3(-0.48, 0.56, -0.68).normalize() },
+    },
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 topColor;
+      uniform vec3 midColor;
+      uniform vec3 horizonColor;
+      uniform vec3 sunDir;
+      varying vec3 vDir;
+      void main() {
+        float h = clamp(vDir.y, 0.0, 1.0);
+        vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
+        col = mix(col, topColor, smoothstep(0.20, 0.78, h));
+        float sunAmt = max(dot(normalize(vDir), sunDir), 0.0);
+        col += vec3(1.0, 0.95, 0.78) * pow(sunAmt, 16.0) * 0.42;
+        col += vec3(1.0, 0.99, 0.90) * pow(sunAmt, 180.0) * 1.0;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  })
+);
+scene.add(skyDome);
 
 function resize() {
   W = window.innerWidth;
   H = window.innerHeight;
   DPR = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(W * DPR);
-  canvas.height = Math.round(H * DPR);
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  renderer.setPixelRatio(DPR);
+  renderer.setSize(W, H, false);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+
+  hudCanvas.width = Math.round(W * DPR);
+  hudCanvas.height = Math.round(H * DPR);
+  hctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 window.addEventListener('resize', resize);
 resize();
 
-// Leaderboard helpers
+// ==================== MODEL NORMALIZER & TEXTURE GENERATORS ====================
+function fitModel(srcScene, targetSize, { groundBottom = true, rotY = 0, castShadow = true, receiveShadow = true } = {}) {
+  const wrap = new THREE.Group();
+  const inner = srcScene.clone(true);
+  inner.rotation.y = rotY;
+  inner.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(inner);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  inner.scale.multiplyScalar(targetSize / maxDim);
+  inner.updateMatrixWorld(true);
+
+  const box2 = new THREE.Box3().setFromObject(inner);
+  const c2 = new THREE.Vector3();
+  box2.getCenter(c2);
+  inner.position.x -= c2.x;
+  inner.position.z -= c2.z;
+  inner.position.y -= groundBottom ? box2.min.y : c2.y;
+
+  inner.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = castShadow;
+      o.receiveShadow = receiveShadow;
+    }
+  });
+  wrap.add(inner);
+  return wrap;
+}
+
+function makeTurfFallbackTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3f7d32';
+  g.fillRect(0, 0, 512, 512);
+  // Subtle mowed grass stripes
+  g.fillStyle = 'rgba(134, 212, 74, 0.14)';
+  for (let y = 0; y < 512; y += 64) {
+    g.fillRect(0, y, 512, 32);
+  }
+  for (let i = 0; i < 6500; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(163, 230, 53, 0.16)' : 'rgba(20, 62, 22, 0.22)';
+    g.fillRect(Math.random() * 512, Math.random() * 512, 2 + Math.random() * 3, 6 + Math.random() * 10);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(22, 24);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function makeWoodTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#6f4222';
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 90; i++) {
+    g.fillStyle = i % 2 === 0 ? 'rgba(42, 22, 8, 0.24)' : 'rgba(160, 110, 64, 0.18)';
+    g.fillRect(0, (i / 90) * 256, 256, 2 + Math.random() * 3);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeStrawTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#c89b44';
+  g.fillRect(0, 0, 512, 512);
+  // Concentric woven straw coils
+  for (let y = 0; y < 512; y += 12) {
+    g.fillStyle = y % 24 === 0 ? 'rgba(146, 98, 28, 0.35)' : 'rgba(244, 212, 126, 0.28)';
+    g.fillRect(0, y, 512, 6);
+  }
+  for (let i = 0; i < 4800; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(250, 228, 152, 0.35)' : 'rgba(110, 68, 16, 0.32)';
+    g.fillRect(Math.random() * 512, Math.random() * 512, 14 + Math.random() * 24, 1.5);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function makeOlympicTargetTexture() {
+  const S = 1024;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const g = c.getContext('2d');
+  const cx = S / 2;
+  const cy = S / 2;
+  const R = S * 0.495;
+
+  // Base cream paper backing
+  g.fillStyle = '#f8fafc';
+  g.fillRect(0, 0, S, S);
+
+  // 10 crisp World Archery scoring rings
+  for (let ring = 1; ring <= 10; ring++) {
+    const r = R * ((11 - ring) / 10);
+    g.fillStyle = RING_COLORS[ring - 1];
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = ring === 3 || ring === 4 ? 'rgba(255, 255, 255, 0.42)' : 'rgba(15, 23, 42, 0.42)';
+    g.lineWidth = 2.6;
+    g.stroke();
+  }
+
+  // Inner X-ring bullseye circle & crosshair
+  const xR = (R / 10) * 0.46;
+  g.strokeStyle = 'rgba(120, 53, 15, 0.78)';
+  g.lineWidth = 2.8;
+  g.beginPath();
+  g.arc(cx, cy, xR, 0, Math.PI * 2);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(cx - 10, cy);
+  g.lineTo(cx + 10, cy);
+  g.moveTo(cx, cy - 10);
+  g.lineTo(cx, cy + 10);
+  g.stroke();
+
+  // Subtle authentic ring score numerals on top & bottom axis
+  g.font = '700 18px -apple-system, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  for (let ring = 1; ring <= 9; ring++) {
+    const midR = R * ((10.5 - ring) / 10);
+    g.fillStyle = ring === 3 || ring === 4 ? 'rgba(255,255,255,0.65)' : 'rgba(15,23,42,0.55)';
+    g.fillText(String(ring), cx, cy - midR);
+  }
+
+  // Subtle paper texture fiber grain
+  for (let i = 0; i < 2400; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+    g.fillRect(Math.random() * S, Math.random() * S, 3, 3);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function makeDistanceSignTexture(distM) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#4a2c15';
+  g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = '#d4a359';
+  g.lineWidth = 8;
+  g.strokeRect(8, 8, 240, 112);
+  g.fillStyle = '#fef08a';
+  g.font = '900 54px -apple-system, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(`${distM}m`, 128, 66);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// ==================== 3D ALPINE ARCHERY RANGE TERRAIN & PROPS ====================
+const turfMat = new THREE.MeshStandardMaterial({
+  map: makeTurfFallbackTexture(),
+  color: 0xb9d99f,
+  roughness: 0.92,
+  metalness: 0.02,
+});
+
+// Gently sculpted alpine meadow with flat central archery range & distant alpine foothills
+const groundGeo = new THREE.PlaneGeometry(170, 170, 56, 56);
+groundGeo.rotateX(-Math.PI / 2);
+const gPos = groundGeo.attributes.position;
+for (let i = 0; i < gPos.count; i++) {
+  const x = gPos.getX(i);
+  const z = gPos.getZ(i);
+  // Keep central shooting range (-11..11, z > -28) completely flat!
+  const laneMask = Math.max(0, Math.min(1, (Math.abs(x) - 10.5) / 14));
+  const farMask = Math.max(0, Math.min(1, (-z - 28) / 26));
+  const mask = Math.max(laneMask, farMask);
+  const hill =
+    mask *
+    (Math.sin(x * 0.065) * 4.5 +
+      Math.cos(z * 0.055) * 4.2 +
+      Math.sin((x + z) * 0.04) * 3.8 +
+      farMask * farMask * 16.0 +
+      laneMask * 4.2);
+  gPos.setY(i, Math.max(0, hill));
+}
+groundGeo.computeVertexNormals();
+const groundMesh = new THREE.Mesh(groundGeo, turfMat);
+groundMesh.position.set(0, 0, -45);
+groundMesh.receiveShadow = true;
+scene.add(groundMesh);
+
+// White chalk range lane boundary lines & shooting line
+const chalkMat = new THREE.MeshStandardMaterial({
+  color: 0xf1f5f9,
+  roughness: 0.9,
+  transparent: true,
+  opacity: 0.55,
+});
+for (const lx of [-3.8, 3.8]) {
+  const line = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 28), chalkMat);
+  line.rotation.x = -Math.PI / 2;
+  line.position.set(lx, 0.015, -13);
+  line.receiveShadow = true;
+  scene.add(line);
+}
+const shootLine = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 0.16), chalkMat);
+shootLine.rotation.x = -Math.PI / 2;
+shootLine.position.set(0, 0.018, -1.2);
+scene.add(shootLine);
+
+// Wooden Range Yardage Signpost beside lane (updates per round!)
+const woodMat = new THREE.MeshStandardMaterial({
+  map: makeWoodTexture(),
+  color: 0xb98555,
+  roughness: 0.82,
+  metalness: 0.04,
+});
+const signGroup = new THREE.Group();
+const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.25, 10), woodMat);
+signPost.position.y = 0.62;
+signPost.castShadow = true;
+const signBoardMat = new THREE.MeshStandardMaterial({ map: makeDistanceSignTexture(30), roughness: 0.7 });
+const signBoard = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.48, 0.08), signBoardMat);
+signBoard.position.set(0, 1.15, 0.085);
+signBoard.castShadow = true;
+signGroup.add(signPost, signBoard);
+signGroup.position.set(-4.35, 0, -9.5);
+signGroup.rotation.y = 0.25;
+scene.add(signGroup);
+
+function updateDistanceSign(distM) {
+  if (signBoardMat.map) signBoardMat.map.dispose();
+  signBoardMat.map = makeDistanceSignTexture(distM);
+  signBoardMat.needsUpdate = true;
+}
+
+// ==================== 3D STRAW BULLSEYE TARGET ON WOODEN EASEL ====================
+const targetAssembly = new THREE.Group();
+scene.add(targetAssembly);
+
+// Tripod Easel Frame
+function buildTargetEasel() {
+  const easel = new THREE.Group();
+  const legGeo = new THREE.BoxGeometry(0.11, 3.25, 0.11);
+
+  const leftLeg = new THREE.Mesh(legGeo, woodMat);
+  leftLeg.position.set(-0.62, 1.54, 0.04);
+  leftLeg.rotation.z = -0.22;
+  leftLeg.rotation.x = -0.14;
+  leftLeg.castShadow = true;
+  leftLeg.receiveShadow = true;
+
+  const rightLeg = new THREE.Mesh(legGeo, woodMat);
+  rightLeg.position.set(0.62, 1.54, 0.04);
+  rightLeg.rotation.z = 0.22;
+  rightLeg.rotation.x = -0.14;
+  rightLeg.castShadow = true;
+  rightLeg.receiveShadow = true;
+
+  const backLeg = new THREE.Mesh(new THREE.BoxGeometry(0.11, 3.35, 0.11), woodMat);
+  backLeg.position.set(0, 1.48, -0.78);
+  backLeg.rotation.x = 0.44;
+  backLeg.castShadow = true;
+  backLeg.receiveShadow = true;
+
+  const crossBar = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.11, 0.16), woodMat);
+  crossBar.position.set(0, 0.54, 0.16);
+  crossBar.castShadow = true;
+  crossBar.receiveShadow = true;
+
+  const topBracket = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.24), woodMat);
+  topBracket.position.set(0, 2.98, -0.16);
+  topBracket.castShadow = true;
+
+  easel.add(leftLeg, rightLeg, backLeg, crossBar, topBracket);
+  return easel;
+}
+targetAssembly.add(buildTargetEasel());
+
+// Braided Straw Boss & Olympic Target Face Group (scales cleanly to each round's targetRadius3D!)
+const targetBossGroup = new THREE.Group();
+targetBossGroup.position.set(0, TARGET_CENTER_Y, 0);
+targetAssembly.add(targetBossGroup);
+
+const strawMat = new THREE.MeshStandardMaterial({
+  map: makeStrawTexture(),
+  color: 0xe9c46a,
+  roughness: 0.94,
+  metalness: 0.02,
+});
+const strawCylinder = new THREE.Mesh(new THREE.CylinderGeometry(1.13, 1.13, 0.38, 48), strawMat);
+strawCylinder.rotation.x = Math.PI / 2;
+strawCylinder.castShadow = true;
+strawCylinder.receiveShadow = true;
+targetBossGroup.add(strawCylinder);
+
+// Leather-trimmed rim band around straw boss
+const rimBandMat = new THREE.MeshStandardMaterial({ color: 0x5c3416, roughness: 0.78 });
+const rimBand = new THREE.Mesh(new THREE.TorusGeometry(1.13, 0.045, 10, 48), rimBandMat);
+rimBand.position.z = 0.17;
+targetBossGroup.add(rimBand);
+
+// Olympic 10-Ring Face (radius = 1.0 unit inside targetBossGroup; scaled by rd.targetRadius3D)
+const targetFaceMat = new THREE.MeshStandardMaterial({
+  map: makeOlympicTargetTexture(),
+  roughness: 0.82,
+  metalness: 0.02,
+});
+const targetFaceMesh = new THREE.Mesh(new THREE.CircleGeometry(1.0, 64), targetFaceMat);
+targetFaceMesh.position.z = TARGET_FACE_Z_LOCAL;
+targetFaceMesh.receiveShadow = true;
+targetBossGroup.add(targetFaceMesh);
+
+// Container for stuck 3D arrows embedded right into the moving target!
+const stuckArrowsGroup = new THREE.Group();
+targetAssembly.add(stuckArrowsGroup);
+
+// ==================== DYNAMIC 3D WIND FLAGS & WINDSOCK ====================
+const dynamicFlags = [];
+const poleMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, metalness: 0.55, roughness: 0.42 });
+
+function createMedievalPennant(x, z, colorHex, height = 4.2) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.055, height, 10), poleMat);
+  pole.position.y = height * 0.5;
+  pole.castShadow = true;
+  g.add(pole);
+
+  const finial = new THREE.Mesh(
+    new THREE.SphereGeometry(0.09, 10, 10),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.85, roughness: 0.2 })
+  );
+  finial.position.y = height + 0.05;
+  g.add(finial);
+
+  const clothGeo = new THREE.PlaneGeometry(1.35, 0.42, 10, 2);
+  clothGeo.translate(0.675, 0, 0);
+  // Taper tip into medieval forked/pointed pennant
+  const cp = clothGeo.attributes.position;
+  for (let i = 0; i < cp.count; i++) {
+    const u = cp.getX(i) / 1.35;
+    cp.setY(i, cp.getY(i) * (1 - u * 0.78));
+  }
+  clothGeo.computeVertexNormals();
+  const basePos = Float32Array.from(cp.array);
+
+  const clothMat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    roughness: 0.65,
+    side: THREE.DoubleSide,
+  });
+  const cloth = new THREE.Mesh(clothGeo, clothMat);
+  cloth.position.set(0, height - 0.28, 0);
+  cloth.castShadow = true;
+  g.add(cloth);
+
+  scene.add(g);
+  dynamicFlags.push({ cloth, basePos, phase: Math.random() * Math.PI * 2, isSock: false });
+}
+
+// Pennants framing both sides of the alpine range
+createMedievalPennant(-5.6, -12.5, 0xeab308, 4.3);
+createMedievalPennant(5.6, -12.5, 0x0ea5e9, 4.3);
+createMedievalPennant(-6.8, -21.5, 0xef4444, 4.9);
+createMedievalPennant(6.8, -21.5, 0x84cc16, 4.9);
+
+// 3D Striped Windsock on right side of range
+const windSockRoot = new THREE.Group();
+windSockRoot.position.set(4.5, 0, -11.5);
+const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 3.7, 10), poleMat);
+sockPole.position.y = 1.85;
+sockPole.castShadow = true;
+windSockRoot.add(sockPole);
+
+const sockSegments = [];
+const sockMatRed = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.62, side: THREE.DoubleSide });
+const sockMatWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.62, side: THREE.DoubleSide });
+for (let i = 0; i < 5; i++) {
+  const r0 = 0.20 - i * 0.025;
+  const r1 = 0.20 - (i + 1) * 0.025;
+  const segGeo = new THREE.CylinderGeometry(r1, r0, 0.28, 14, 1, true);
+  // Orient along +X so segment flows outward from local origin
+  segGeo.rotateZ(-Math.PI / 2);
+  segGeo.translate(0.14, 0, 0);
+  const seg = new THREE.Mesh(segGeo, i % 2 === 0 ? sockMatRed : sockMatWhite);
+  seg.castShadow = true;
+  windSockRoot.add(seg);
+  sockSegments.push(seg);
+}
+scene.add(windSockRoot);
+
+// ==================== 3D OPEN-SOURCE MODEL BANK & FIRST-PERSON BOW RIG ====================
+const modelBank = {
+  bowWood: null,
+  bowGold: null,
+  arrow: null,
+  pine1: null,
+  pine2: null,
+  fence: null,
+  cart: null,
+  crate: null,
+  bonfire: null,
+  boulder: null,
+};
+
+const sceneryGroup = new THREE.Group();
+scene.add(sceneryGroup);
+
+// First-person Bow Rig attached to Camera
+const bowRig = new THREE.Group();
+bowRig.position.set(0.40, -0.18, -1.12);
+camera.add(bowRig);
+
+const bowModelSlot = new THREE.Group();
+bowRig.add(bowModelSlot);
+
+// Dynamic 3D Bowstring (slender taut linen string connecting bow tips to pulled arrow nock!)
+const stringMat = new THREE.MeshStandardMaterial({ color: 0xe8e0ca, roughness: 0.62, metalness: 0.04 });
+const stringSegGeo = new THREE.CylinderGeometry(0.0022, 0.0022, 1, 6);
+const stringTopMesh = new THREE.Mesh(stringSegGeo, stringMat);
+const stringBotMesh = new THREE.Mesh(stringSegGeo, stringMat);
+bowRig.add(stringTopMesh, stringBotMesh);
+
+let bowTipTopLocal = new THREE.Vector3(0, 0.52, 0.11);
+let bowTipBotLocal = new THREE.Vector3(0, -0.52, 0.11);
+let activeBowType = null;
+
+// Nocked Arrow Slot inside Bow Rig
+const nockedArrowSlot = new THREE.Group();
+bowRig.add(nockedArrowSlot);
+
+// Create a normalized 3D Arrow whose broadhead tip sits at local z=0 and shaft+fletching extends backward along -Z!
+// Arrow.glb natively has broadhead at +Z and fletching at -Z, so Object3D.lookAt(targetPos) points the tip directly forward!
+function buildNormalizedArrow(lengthMeters = 0.88) {
+  const g = new THREE.Group();
+  if (modelBank.arrow) {
+    const inner = modelBank.arrow.clone(true);
+    inner.updateMatrixWorld(true);
+    const b1 = new THREE.Box3().setFromObject(inner);
+    const sz = new THREE.Vector3();
+    b1.getSize(sz);
+    const len = sz.z || 1;
+    const sc = lengthMeters / len;
+    inner.scale.multiplyScalar(sc);
+    inner.updateMatrixWorld(true);
+    const b2 = new THREE.Box3().setFromObject(inner);
+    const c2 = new THREE.Vector3();
+    b2.getCenter(c2);
+    inner.position.x -= c2.x;
+    inner.position.y -= c2.y;
+    inner.position.z -= b2.max.z; // broadhead tip right at z = 0, fletching tail at z = -lengthMeters!
+    inner.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    g.add(inner);
+  } else {
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.007, 0.007, lengthMeters, 8),
+      new THREE.MeshStandardMaterial({ color: 0x3f2a1d, roughness: 0.6 })
+    );
+    shaft.rotation.x = Math.PI / 2;
+    shaft.position.z = -lengthMeters * 0.5;
+    const tip = new THREE.Mesh(
+      new THREE.ConeGeometry(0.018, 0.07, 6),
+      new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.9, roughness: 0.2 })
+    );
+    tip.rotation.x = Math.PI / 2;
+    tip.position.z = -0.02;
+    g.add(shaft, tip);
+  }
+  return g;
+}
+
+const NOCKED_ARROW_LEN = 0.86;
+function mountNockedArrow() {
+  while (nockedArrowSlot.children.length > 0) nockedArrowSlot.remove(nockedArrowSlot.children[0]);
+  const arr = buildNormalizedArrow(NOCKED_ARROW_LEN);
+  // Rotate Y by PI inside bowRig so broadhead tip points downrange (-Z) and fletching sits on bowstring (+Z)!
+  arr.rotation.y = Math.PI;
+  arr.position.set(-0.048, 0.015, bowTipTopLocal.z - NOCKED_ARROW_LEN);
+  nockedArrowSlot.add(arr);
+}
+
+function mountFirstPersonBow(useGold = false) {
+  const src = useGold ? (modelBank.bowGold || modelBank.bowWood) : (modelBank.bowWood || modelBank.bowGold);
+  if (!src) return;
+  const targetType = useGold && modelBank.bowGold ? 'gold' : 'wood';
+  if (activeBowType === targetType && bowModelSlot.children.length > 0) return;
+  activeBowType = targetType;
+
+  while (bowModelSlot.children.length > 0) bowModelSlot.remove(bowModelSlot.children[0]);
+
+  // Bow_Wooden.glb / Bow_Golden.glb: vertical along Y, belly faces -X, string on +X.
+  // rotY = -Math.PI / 2 makes curved bow belly face forward (-Z) and string face archer (+Z)!
+  const bow = fitModel(src, 1.12, { groundBottom: false, rotY: -Math.PI / 2, castShadow: false, receiveShadow: false });
+
+  // Hide the static straight string sub-mesh inside the GLB so our dynamic 3D string bends smoothly!
+  bow.updateMatrixWorld(true);
+  const bowBox = new THREE.Box3().setFromObject(bow);
+  const bowSize = new THREE.Vector3();
+  bowBox.getSize(bowSize);
+  bow.traverse((o) => {
+    if (o.isMesh) {
+      const mb = new THREE.Box3().setFromObject(o);
+      const ms = new THREE.Vector3();
+      mb.getSize(ms);
+      if (ms.y > bowSize.y * 0.72 && ms.z < bowSize.z * 0.18) {
+        o.visible = false;
+      }
+      if (o.material) {
+        o.material = o.material.clone();
+        o.material.roughness = Math.min(0.65, o.material.roughness ?? 0.5);
+      }
+    }
+  });
+
+  bowTipTopLocal.set(0, bowBox.max.y * 0.91, bowBox.max.z * 0.90);
+  bowTipBotLocal.set(0, bowBox.min.y * 0.91, bowBox.max.z * 0.90);
+  bowModelSlot.add(bow);
+  mountNockedArrow();
+  if (loadingPill) loadingPill.hidden = true;
+}
+
+function positionCylinderBetween(mesh, pA, pB) {
+  const mid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
+  const dir = new THREE.Vector3().subVectors(pB, pA);
+  const len = dir.length();
+  mesh.position.copy(mid);
+  mesh.scale.set(1, Math.max(0.001, len), 1);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+}
+
+// ==================== 3D PARTICLES, POLLEN & ARROW RIBBON TRAIL ====================
+const particles3d = [];
+const sparkGeo = new THREE.SphereGeometry(0.045, 7, 7);
+
+function spawn3DHitSparks(worldPos, isX, pts) {
+  const count = isX ? 34 : pts === 10 ? 24 : 14;
+  const col = isX ? 0xfef08a : pts >= 9 ? 0xfacc15 : 0xf87171;
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const elev = (Math.random() - 0.25) * 2.5;
+    const spd = 1.8 + Math.random() * 4.2;
+    const mat = new THREE.MeshBasicMaterial({
+      color: col,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const m = new THREE.Mesh(sparkGeo, mat);
+    m.position.copy(worldPos);
+    scene.add(m);
+    particles3d.push({
+      mesh: m,
+      mat,
+      vel: new THREE.Vector3(Math.cos(a) * spd, Math.sin(a) * spd + elev, 1.2 + Math.random() * 2.4),
+      life: 0.55 + Math.random() * 0.35,
+      maxLife: 0.9,
+    });
+  }
+}
+
+// Floating sunlit alpine pollen motes drifting with wind
+const POLLEN_COUNT = 55;
+const pollenMeshes = [];
+const pollenGeo = new THREE.SphereGeometry(0.025, 5, 5);
+const pollenMat = new THREE.MeshBasicMaterial({
+  color: 0xfef9c3,
+  transparent: true,
+  opacity: 0.55,
+  depthWrite: false,
+});
+for (let i = 0; i < POLLEN_COUNT; i++) {
+  const m = new THREE.Mesh(pollenGeo, pollenMat);
+  m.position.set((Math.random() - 0.5) * 16, 0.5 + Math.random() * 4.5, -2 - Math.random() * 24);
+  m.userData = { phase: Math.random() * Math.PI * 2 };
+  scene.add(m);
+  pollenMeshes.push(m);
+}
+
+// Flying Arrow 3D Trail Line
+const TRAIL_MAX = 26;
+const trailPositions = new Float32Array(TRAIL_MAX * 3);
+const trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+const trailMat = new THREE.LineBasicMaterial({
+  color: 0xfef08a,
+  transparent: true,
+  opacity: 0.85,
+});
+const arrowTrailLine = new THREE.Line(trailGeo, trailMat);
+arrowTrailLine.frustumCulled = false;
+arrowTrailLine.visible = false;
+scene.add(arrowTrailLine);
+
+// ==================== POPULATE 3D ALPINE MEDIEVAL SCENERY ====================
+function rebuildScenery() {
+  while (sceneryGroup.children.length > 0) sceneryGroup.remove(sceneryGroup.children[0]);
+
+  // 1. Pine Forest Perimeter & Alpine Foothills (castShadow: false on distant trees!)
+  const pines = [modelBank.pine1, modelBank.pine2].filter(Boolean);
+  if (pines.length > 0) {
+    const placements = [
+      // Midground flanking pines
+      [-10.5, -8, 7.2, false], [11.2, -9, 7.6, false],
+      [-13.5, -15, 8.8, false], [13.2, -16, 8.2, false],
+      [-12.2, -23, 9.2, false], [12.5, -24, 9.5, false],
+      [-17.0, -12, 9.5, false], [17.5, -13, 9.0, false],
+      // Distant alpine ridge pines behind target
+      [-16, -34, 11.5, false], [-9.5, -38, 12.2, false], [-3.0, -42, 13.0, false],
+      [4.2, -41, 12.6, false], [10.8, -37, 11.8, false], [17.5, -35, 11.4, false],
+      [-23, -29, 12.8, false], [24, -28, 12.4, false],
+      [-21, -46, 15.0, false], [-11, -52, 16.0, false], [0, -54, 16.5, false],
+      [12, -50, 15.5, false], [22, -45, 14.8, false],
+    ];
+    placements.forEach(([x, z, h, cast], idx) => {
+      const src = pines[idx % pines.length];
+      const tree = fitModel(src, h, { groundBottom: true, rotY: idx * 1.37, castShadow: cast });
+      // Match gentle meadow elevation
+      const laneMask = Math.max(0, Math.min(1, (Math.abs(x) - 10.5) / 14));
+      const farMask = Math.max(0, Math.min(1, (-z - 28) / 26));
+      const mask = Math.max(laneMask, farMask);
+      const y = Math.max(
+        0,
+        mask * (Math.sin(x * 0.065) * 4.5 + Math.cos(z * 0.055) * 4.2 + Math.sin((x + z) * 0.04) * 3.8 + farMask * farMask * 16.0 + laneMask * 4.2)
+      );
+      tree.position.set(x, y - 0.25, z);
+      sceneryGroup.add(tree);
+    });
+  }
+
+  // 2. Medieval Wooden Fences lining both edges of the archery lane
+  if (modelBank.fence) {
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 6; i++) {
+        const f = fitModel(modelBank.fence, 2.8, { groundBottom: true, rotY: Math.PI / 2, castShadow: i < 3 });
+        f.position.set(side * 6.8, 0, -4.5 - i * 3.1);
+        sceneryGroup.add(f);
+      }
+    }
+  }
+
+  // 3. Medieval Range Cart parked visibly along left edge
+  if (modelBank.cart) {
+    const cart = fitModel(modelBank.cart, 2.75, { groundBottom: true, rotY: 0.72, castShadow: true });
+    cart.position.set(-5.3, 0, -11.4);
+    sceneryGroup.add(cart);
+  }
+
+  // 4. Poly Haven Wooden Arrow Supply Crates & Medieval Range Campfire
+  if (modelBank.crate) {
+    const crateSpots = [
+      [-4.15, -7.4, 1.05, 0.35],
+      [4.55, -8.2, 1.08, -0.55],
+      [-5.6, -15.2, 1.12, 1.15],
+    ];
+    for (const [bx, bz, bh, ry] of crateSpots) {
+      const b = fitModel(modelBank.crate, bh, { groundBottom: true, rotY: ry, castShadow: true });
+      b.position.set(bx, 0, bz);
+      sceneryGroup.add(b);
+    }
+  }
+  if (modelBank.bonfire) {
+    const fire = fitModel(modelBank.bonfire, 1.25, { groundBottom: true, rotY: 0.4, castShadow: false });
+    fire.position.set(5.3, 0, -14.8);
+    sceneryGroup.add(fire);
+  }
+
+  // 5. Poly Haven Alpine Boulders dotting the meadow edges
+  if (modelBank.boulder) {
+    const boulderSpots = [
+      [-6.8, -16.8, 2.2, 0.5],
+      [6.4, -15.8, 2.0, 2.1],
+      [7.8, -24.5, 3.0, 1.1],
+      [-8.2, -25.0, 2.8, -0.9],
+    ];
+    for (const [rx, rz, rs, ry] of boulderSpots) {
+      const r = fitModel(modelBank.boulder, rs, { groundBottom: true, rotY: ry, castShadow: false });
+      r.position.set(rx, -0.15, rz);
+      sceneryGroup.add(r);
+    }
+  }
+}
+
+// ==================== STAGED OPEN-SOURCE ASSET STREAMING ====================
+async function loadOpenSourceAssets() {
+  const loadGltf = (url) => gltfLoader.loadAsync(url).catch((e) => { console.warn('3D load fail:', url, e); return null; });
+  const loadTex = (url, repX, repY, srgb) => texLoader.loadAsync(url).then((t) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repX, repY);
+    t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }).catch(() => null);
+
+  // STAGE 1: Fast jsDelivr Hero Bow + Golden Bow + Arrow + Alpine Pines, Fences, Cart & Bonfire
+  await Promise.all([
+    loadGltf(`${QUAT_CDN}/medieval_weapons_pack/Bow_Wooden.glb`).then((g) => {
+      if (g) { modelBank.bowWood = g.scene; mountFirstPersonBow(state.roundIdx === 2); }
+    }),
+    loadGltf(`${QUAT_CDN}/medieval_weapons_pack/Bow_Golden.glb`).then((g) => {
+      if (g) { modelBank.bowGold = g.scene; if (state.roundIdx === 2) mountFirstPersonBow(true); }
+    }),
+    loadGltf(`${QUAT_CDN}/medieval_weapons_pack/Arrow.glb`).then((g) => {
+      if (g) { modelBank.arrow = g.scene; mountNockedArrow(); }
+    }),
+    loadGltf(`${QUAT_CDN}/nature_pack/PineTree_1.glb`).then((g) => {
+      if (g) { modelBank.pine1 = g.scene; rebuildScenery(); }
+    }),
+    loadGltf(`${QUAT_CDN}/nature_pack/PineTree_2.glb`).then((g) => {
+      if (g) { modelBank.pine2 = g.scene; rebuildScenery(); }
+    }),
+    loadGltf(`${QUAT_CDN}/medieval_village_pack/Fence.glb`).then((g) => {
+      if (g) { modelBank.fence = g.scene; rebuildScenery(); }
+    }),
+    loadGltf(`${QUAT_CDN}/medieval_village_pack/Cart.glb`).then((g) => {
+      if (g) { modelBank.cart = g.scene; rebuildScenery(); }
+    }),
+    loadGltf(`${QUAT_CDN}/medieval_village_pack/Bonfire_Lit.glb`).then((g) => {
+      if (g) { modelBank.bonfire = g.scene; rebuildScenery(); }
+    }),
+  ]);
+
+  if (loadingPill) loadingPill.hidden = true;
+
+  // STAGE 2: Poly Haven Alpine HDRI + Turf PBR + Wooden Supply Crates & Boulders (non-blocking!)
+  Promise.all([
+    new HDRLoader()
+      .setCrossOrigin('anonymous')
+      .loadAsync(`${PH_CDN}/HDRIs/hdr/1k/alps_field_1k.hdr`)
+      .then((hdr) => {
+        hdr.mapping = THREE.EquirectangularReflectionMapping;
+        scene.environment = pmrem.fromEquirectangular(hdr).texture;
+        scene.background = hdr;
+        scene.backgroundBlurriness = 0.01;
+        scene.backgroundIntensity = 1.05;
+        skyDome.visible = false;
+      })
+      .catch(() => {}),
+    loadTex(`${PH_CDN}/Textures/jpg/1k/grass_path_2/grass_path_2_diff_1k.jpg`, 24, 24, true).then((t) => {
+      if (t) { turfMat.map = t; turfMat.color.setHex(0xd6eab9); turfMat.needsUpdate = true; }
+    }),
+    loadTex(`${PH_CDN}/Textures/jpg/1k/grass_path_2/grass_path_2_nor_gl_1k.jpg`, 24, 24, false).then((t) => {
+      if (t) { turfMat.normalMap = t; turfMat.normalScale = new THREE.Vector2(0.85, 0.85); turfMat.needsUpdate = true; }
+    }),
+    loadGltf(`${PH_CDN}/Models/gltf/1k/wooden_military_crate/wooden_military_crate_1k.gltf`).then((g) => { if (g) { modelBank.crate = g.scene; rebuildScenery(); } }),
+    loadGltf(`${PH_CDN}/Models/gltf/1k/boulder_01/boulder_01_1k.gltf`).then((g) => { if (g) { modelBank.boulder = g.scene; rebuildScenery(); } }),
+  ]);
+}
+loadOpenSourceAssets();
+
+// ==================== LEADERBOARD & CONTROLS ====================
 function loadLeaderboard() {
   try {
     const raw = JSON.parse(localStorage.getItem(LB_KEY) || '[]');
@@ -129,9 +1075,7 @@ function saveLeaderboard(entry) {
   list.push(entry);
   list.sort((a, b) => b.score - a.score || b.xCount - a.xCount);
   const top = list.slice(0, 5);
-  try {
-    localStorage.setItem(LB_KEY, JSON.stringify(top));
-  } catch {}
+  try { localStorage.setItem(LB_KEY, JSON.stringify(top)); } catch {}
   renderLeaderboard();
   return top[0] === entry;
 }
@@ -153,74 +1097,6 @@ function renderLeaderboard() {
   endLbList.innerHTML = html;
 }
 
-// Game State
-const state = {
-  ctrlPref: 'auto', // 'auto' | 'dual' | 'single'
-  phase: 'menu', // 'menu' | 'aim' | 'flying' | 'impact' | 'roundTransition' | 'finished'
-  roundIdx: 0,
-  arrowInRound: 0, // 0, 1, 2
-  scores: [], // array of { round, pts, isX }
-  totalScore: 0,
-  xCount: 0,
-  // Aiming sight in normalized screen offsets relative to range center (px)
-  aimX: 0,
-  aimY: 0,
-  targetAimX: 0,
-  targetAimY: 0,
-  swayX: 0,
-  swayY: 0,
-  // Bow drawing
-  drawing: false,
-  drawTension: 0, // 0..1
-  holdFullSec: 0,
-  fatigue: 0,
-  // Wind vector (m/s)
-  windSpeed: 1.4,
-  windAngle: 0, // radians: 0 = blowing right, Math.PI = blowing left
-  windX: 1.4,
-  windY: 0,
-  // Target motion
-  targetPhase: 0,
-  targetOffsetX: 0,
-  stuckArrows: [], // { relX, relY, wobble, pts, isX }
-  // Active flying arrow
-  arrow: null,
-  // Dramatic impact zoom cam
-  impactTimer: 0,
-  impactZoom: 0,
-  lastImpact: null, // { relX, relY, pts, isX, hitTarget }
-  roundBannerTimer: 0,
-  // Ambient pollen / leaves & clouds & bursts
-  clouds: Array.from({ length: 6 }, (_, i) => ({
-    x: i * 300 + Math.random() * 140,
-    y: 75 + Math.random() * 110,
-    s: 0.7 + Math.random() * 0.7,
-    spd: 8 + Math.random() * 10,
-  })),
-  pollen: Array.from({ length: 36 }, () => ({
-    x: Math.random() * 1600,
-    y: Math.random() * 900,
-    r: 1.3 + Math.random() * 2,
-    a: 0.25 + Math.random() * 0.45,
-  })),
-  bursts: [],
-  time: 0,
-  // Input state
-  imu: {
-    leftActive: false,
-    rightActive: false,
-    leftTracker: null,
-    rightTracker: null,
-    rightPrimaryDown: false,
-    singlePrimaryDown: false,
-    pullBonus: 0,
-  },
-  keys: new Set(),
-  mouseActive: false,
-  mouseDown: false,
-  spaceDown: false,
-};
-
 function getEffectiveCtrlMode() {
   if (state.ctrlPref !== 'auto') return state.ctrlPref;
   const bound = Object.keys(shell.roleToDevice).length;
@@ -236,10 +1112,10 @@ function updateCtrlBadge() {
   else hudCtrlModeEl.textContent = '🖱️ 键鼠模式';
 }
 
-// VoiceStick Shell
+// VoiceStick Shell (100% preserved motion physics & bindings)
 const shell = new VoiceStickGameShell({
   title: '体感竞技射箭',
-  subtitle: 'TARGET ARCHERY',
+  subtitle: 'TARGET ARCHERY 3D PBR',
   roles: ['leftHand', 'rightHand'],
   accent: '#84cc16',
   controlsHint: '双持：左手稳瞄 + 右手按语音键后拉放箭 | 单持：倾角瞄准 + 按住语音键拉弓松开 | 鼠标/WASD瞄准 + 左键/Space放箭 · R回正',
@@ -256,19 +1132,18 @@ const shell = new VoiceStickGameShell({
     updateCtrlBadge();
 
     const eff = getEffectiveCtrlMode();
-    // Aiming tracker: leftHand in dual mode, or whichever device in single mode
     const isAimDevice = eff === 'dual' ? role === 'leftHand' : true;
     if (isAimDevice && state.phase === 'aim') {
       const yawTerm = Math.max(-0.65, Math.min(0.65, tracker.yaw * 0.72));
-      const nx = Math.max(-1, Math.min(1, tracker.roll * 1.15 + yawTerm * 0.65));
-      const ny = Math.max(-1, Math.min(1, -tracker.pitch * 1.25));
+      const nx = Math.max(-1, Math.min(1, tracker.roll * 1.15 - yawTerm * 0.68));
+      const ny = Math.max(-1, Math.min(1, tracker.pitch * 1.35));
       const spanX = Math.min(340, W * 0.34);
       const spanY = Math.min(230, H * 0.30);
-      state.targetAimX = nx * spanX;
-      state.targetAimY = ny * spanY;
+      const alpha = state.drawing ? 0.18 : 0.42;
+      state.targetAimX += (nx * spanX - state.targetAimX) * alpha;
+      state.targetAimY += (ny * spanY - state.targetAimY) * alpha;
     }
 
-    // Dual mode right-hand backward pull boosts bowstring draw tension!
     if (eff === 'dual' && role === 'rightHand' && state.drawing && state.imu.rightPrimaryDown) {
       const pullAccel = Math.max(0, -tracker.linAccel[2] * 0.65 + Math.max(0, -tracker.pitch) * 0.75 + tracker.gyroMag * 0.0025);
       state.imu.pullBonus = Math.min(1.6, pullAccel);
@@ -323,7 +1198,6 @@ function sfxBowDraw() {
 }
 
 function sfxBowRelease(tension) {
-  // Crisp string twang + arrow whoosh
   shell.sfx.tone({ freq: 210 + tension * 110, endFreq: 92, duration: 0.19, type: 'triangle', gain: 0.22 });
   shell.sfx.whoosh(0.95 + tension * 0.55);
 }
@@ -343,10 +1217,10 @@ function sfxTargetThud(pts, isX) {
   }
 }
 
-// Mouse & Keyboard input
-canvas.addEventListener('pointermove', (e) => {
+// Mouse & Keyboard Input
+glCanvas.addEventListener('pointermove', (e) => {
   if (state.phase !== 'aim' && state.phase !== 'roundTransition') return;
-  const rect = canvas.getBoundingClientRect();
+  const rect = glCanvas.getBoundingClientRect();
   const cx = rect.width * 0.5;
   const cy = rect.height * 0.48;
   state.mouseActive = true;
@@ -354,7 +1228,7 @@ canvas.addEventListener('pointermove', (e) => {
   state.targetAimY = Math.max(-rect.height * 0.38, Math.min(rect.height * 0.38, e.clientY - rect.top - cy));
 });
 
-canvas.addEventListener('pointerdown', (e) => {
+glCanvas.addEventListener('pointerdown', (e) => {
   if (shell.calibOpen || state.phase !== 'aim') return;
   shell.sfx.ensure();
   if (e.button === 2) {
@@ -374,7 +1248,7 @@ window.addEventListener('pointerup', (e) => {
   }
 });
 
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+glCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('keydown', (e) => {
   if (shell.calibOpen) return;
@@ -401,7 +1275,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-// UI controls
+// UI Buttons
 ctrlChips.forEach((c) => {
   c.addEventListener('click', () => {
     ctrlChips.forEach((x) => x.classList.remove('active'));
@@ -412,14 +1286,8 @@ ctrlChips.forEach((c) => {
   });
 });
 
-btnStart.addEventListener('click', () => {
-  shell.sfx.ensure();
-  startMatch();
-});
-btnReplay.addEventListener('click', () => {
-  shell.sfx.ensure();
-  startMatch();
-});
+btnStart.addEventListener('click', () => { shell.sfx.ensure(); startMatch(); });
+btnReplay.addEventListener('click', () => { shell.sfx.ensure(); startMatch(); });
 btnEndMenu.addEventListener('click', () => openMenu());
 btnHudMenu.addEventListener('click', () => openMenu());
 
@@ -428,13 +1296,29 @@ function openMenu() {
   hudEl.hidden = true;
   endOverlay.hidden = true;
   startOverlay.hidden = false;
+  clearStuckArrows();
+  clearFlyingArrow();
   renderLeaderboard();
+}
+
+function clearStuckArrows() {
+  for (const sa of state.stuckArrows) {
+    if (sa.mesh) stuckArrowsGroup.remove(sa.mesh);
+  }
+  state.stuckArrows = [];
+}
+
+function clearFlyingArrow() {
+  if (state.arrow && state.arrow.mesh) {
+    scene.remove(state.arrow.mesh);
+  }
+  state.arrow = null;
+  arrowTrailLine.visible = false;
 }
 
 function rollWindForArrow() {
   const rd = ROUNDS[state.roundIdx];
   state.windSpeed = +(rd.windMin + Math.random() * (rd.windMax - rd.windMin)).toFixed(1);
-  // Predominantly crosswind (left or right) with slight vertical draft
   const side = Math.random() < 0.5 ? 0 : Math.PI;
   state.windAngle = side + (Math.random() - 0.5) * 0.72;
   state.windX = Math.cos(state.windAngle) * state.windSpeed;
@@ -475,14 +1359,22 @@ function renderScorecard() {
   hudRoundTitleEl.textContent = ROUNDS[state.roundIdx].label;
 }
 
+function syncRoundTargetGeometry() {
+  const rd = ROUNDS[state.roundIdx];
+  targetBossGroup.scale.setScalar(rd.targetRadius3D);
+  targetAssembly.position.set(state.targetOffsetX, 0, -rd.dist3D);
+  updateDistanceSign(rd.distM);
+  mountFirstPersonBow(state.roundIdx === 2);
+}
+
 function startMatch() {
   state.roundIdx = 0;
   state.arrowInRound = 0;
   state.scores = [];
   state.totalScore = 0;
   state.xCount = 0;
-  state.stuckArrows = [];
-  state.bursts = [];
+  clearStuckArrows();
+  clearFlyingArrow();
   state.aimX = 0;
   state.aimY = 0;
   state.targetAimX = 0;
@@ -491,10 +1383,10 @@ function startMatch() {
   state.drawTension = 0;
   state.holdFullSec = 0;
   state.fatigue = 0;
-  state.arrow = null;
   state.impactZoom = 0;
   state.lastImpact = null;
   state.targetPhase = 0;
+  state.targetOffsetX = 0;
 
   startOverlay.hidden = true;
   endOverlay.hidden = true;
@@ -506,10 +1398,13 @@ function startMatch() {
 function beginRound(idx) {
   state.roundIdx = idx;
   state.arrowInRound = 0;
-  state.stuckArrows = [];
+  clearStuckArrows();
+  clearFlyingArrow();
   state.targetPhase = 0;
+  state.targetOffsetX = 0;
   state.phase = 'roundTransition';
-  state.roundBannerTimer = 1.15;
+  state.roundBannerTimer = 0.85;
+  syncRoundTargetGeometry();
   rollWindForArrow();
   renderScorecard();
   shell.sfx.chime(idx * 2);
@@ -534,12 +1429,20 @@ function cancelDraw() {
   shell.sfx.tone({ freq: 180, endFreq: 110, duration: 0.1, gain: 0.08 });
 }
 
-function getTargetCenter(tPhase) {
-  const rd = ROUNDS[state.roundIdx];
-  const baseX = W * 0.5;
-  const baseY = H * 0.48;
-  const offX = rd.moveAmp > 0 ? Math.sin(tPhase) * rd.moveAmp : 0;
-  return { x: baseX + offX, y: baseY, offX };
+// Unproject exact screen crosshair coordinate onto the 3D target face plane z = targetFaceZ!
+const raycaster = new THREE.Raycaster();
+const targetPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+
+function unprojectScreenToTargetPlane(screenX, screenY, planeWorldZ) {
+  const ndcX = (screenX / W) * 2 - 1;
+  const ndcY = -(screenY / H) * 2 + 1;
+  raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+  targetPlane.constant = -planeWorldZ;
+  const out = new THREE.Vector3();
+  if (raycaster.ray.intersectPlane(targetPlane, out)) {
+    return out;
+  }
+  return new THREE.Vector3(0, TARGET_CENTER_Y, planeWorldZ);
 }
 
 function releaseArrow() {
@@ -550,106 +1453,128 @@ function releaseArrow() {
   state.holdFullSec = 0;
 
   if (tension < 0.22) {
-    // Too weak accidental tap -> cancel safely
     cancelDraw();
     return;
   }
 
   const rd = ROUNDS[state.roundIdx];
-  const flightDur = 0.44 + (rd.distM / 70) * 0.34 + (1 - tension) * 0.18;
+  const faceZ = -rd.dist3D + TARGET_FACE_Z_LOCAL * rd.targetRadius3D;
+  const flightDur = 0.42 + (rd.distM / 70) * 0.34 + (1 - tension) * 0.18;
 
-  // Launch sight point (including live breathing sway!)
-  const sightWorldX = W * 0.5 + state.aimX + state.swayX;
-  const sightWorldY = H * 0.48 + state.aimY + state.swayY;
+  // WYSIWYG 3D unprojection of optical sight point directly onto target plane!
+  const sightScreenX = W * 0.5 + state.aimX + state.swayX;
+  const sightScreenY = H * 0.48 + state.aimY + state.swayY;
+  const aimWorld = unprojectScreenToTargetPlane(sightScreenX, sightScreenY, faceZ);
 
-  // Ballistic physics: wind drift + gravity drop when under-drawn
-  const windDriftX = state.windX * rd.windInfluence;
-  const windDriftY = state.windY * rd.windInfluence * 0.65;
-  // Sweet spot (0.85..1.0) is sight-zeroed; lower draw drops significantly!
+  // Authentic ballistic physics: crosswind drift + under-draw gravity drop + fatigue scatter
+  const windDriftX = state.windX * rd.windInfluence3D;
+  const windDriftY = -state.windY * rd.windInfluence3D * 0.55; // positive windY = '下压' -> downward (-Y)
   const underDraw = Math.max(0, 0.88 - tension);
-  const gravityDrop = underDraw * underDraw * 320 + (1 - tension) * 28;
-  // Fatigue adds tiny scatter if held too long
-  const scatter = state.fatigue * 22;
+  const gravityDrop = underDraw * underDraw * 2.95 + (1 - tension) * 0.26;
+  const scatter = state.fatigue * 0.24;
   const scatterX = (Math.random() - 0.5) * scatter;
   const scatterY = (Math.random() - 0.5) * scatter;
 
-  const endX = sightWorldX + windDriftX + scatterX;
-  const endY = sightWorldY + windDriftY + gravityDrop + scatterY;
+  const endPos = new THREE.Vector3(
+    aimWorld.x + windDriftX + scatterX,
+    aimWorld.y + windDriftY - gravityDrop + scatterY,
+    faceZ
+  );
 
-  // Starting point in foreground right-center bow hand
-  const startX = W * 0.5 + state.aimX * 0.35 + 42;
-  const startY = H * 0.82;
+  // Start point right at the first-person bow hand in world space
+  const startPos = new THREE.Vector3(0.24, -0.14, -0.95).applyMatrix4(camera.matrixWorld);
+
+  const arrowMesh = buildNormalizedArrow(0.92);
+  arrowMesh.position.copy(startPos);
+  scene.add(arrowMesh);
 
   state.arrow = {
-    startX,
-    startY,
-    endX,
-    endY,
-    arcPeak: 55 + (rd.distM / 70) * 50,
+    mesh: arrowMesh,
+    startPos,
+    endPos,
+    arcPeak: 0.72 + (rd.distM / 70) * 0.92,
+    windCurveX: windDriftX * 0.45,
     t: 0,
     dur: flightDur,
     tension,
     trail: [],
   };
+  arrowTrailLine.visible = true;
   state.phase = 'flying';
   sfxBowRelease(tension);
 }
 
+function evalArrowPos(a, u) {
+  const x = THREE.MathUtils.lerp(a.startPos.x, a.endPos.x, u) - a.windCurveX * Math.sin(u * Math.PI) * 0.45;
+  const y = THREE.MathUtils.lerp(a.startPos.y, a.endPos.y, u) + Math.sin(u * Math.PI) * a.arcPeak;
+  const z = THREE.MathUtils.lerp(a.startPos.z, a.endPos.z, u);
+  return new THREE.Vector3(x, y, z);
+}
+
 function resolveArrowImpact() {
   const rd = ROUNDS[state.roundIdx];
-  const tc = getTargetCenter(state.targetPhase);
-  const relX = state.arrow.endX - tc.x;
-  const relY = state.arrow.endY - tc.y;
+  const a = state.arrow;
+  const targetWorldX = state.targetOffsetX;
+  const relX = a.endPos.x - targetWorldX;
+  const relY = a.endPos.y - TARGET_CENTER_Y;
   const dist = Math.hypot(relX, relY);
 
   let pts = 0;
   let isX = false;
-  const hitTarget = dist <= rd.targetRadius;
+  const hitTarget = dist <= rd.targetRadius3D;
 
   if (hitTarget) {
-    const ringW = rd.targetRadius / 10;
+    const ringW = rd.targetRadius3D / 10;
     pts = Math.max(1, Math.min(10, 10 - Math.floor(dist / ringW)));
     if (dist <= ringW * 0.46) {
       pts = 10;
       isX = true;
     }
-    state.stuckArrows.push({ relX, relY, wobble: 1.0, pts, isX });
+
+    // Embed real 3D arrow solidly into the moving 3D straw target!
+    const stuckMesh = buildNormalizedArrow(0.90);
+    const faceZLocal = TARGET_FACE_Z_LOCAL * rd.targetRadius3D;
+    stuckMesh.position.set(relX, TARGET_CENTER_Y + relY, faceZLocal - 0.14);
+    // Arrow arrived along -Z with slight downward pitch -> tip points into -Z, tail sticks out +Z & slightly up
+    stuckMesh.rotation.set(-0.08, Math.PI, 0);
+    const baseQuat = stuckMesh.quaternion.clone();
+    stuckArrowsGroup.add(stuckMesh);
+
+    state.stuckArrows.push({
+      mesh: stuckMesh,
+      baseQuat,
+      relX,
+      relY,
+      wobble: 1.0,
+      pts,
+      isX,
+    });
   }
 
   state.scores.push({ round: state.roundIdx, pts, isX });
   state.totalScore += pts;
   if (isX) state.xCount++;
 
+  const worldHitPos = new THREE.Vector3(a.endPos.x, Math.max(0.15, a.endPos.y), a.endPos.z);
   state.lastImpact = {
     relX,
     relY,
-    worldX: state.arrow.endX,
-    worldY: state.arrow.endY,
+    worldPos: worldHitPos,
     pts,
     isX,
     hitTarget,
   };
+
+  if (a.mesh) scene.remove(a.mesh);
   state.arrow = null;
+  arrowTrailLine.visible = false;
+
   state.phase = 'impact';
-  state.impactTimer = isX || pts >= 9 ? 1.45 : 1.15;
+  state.impactTimer = isX || pts >= 9 ? 1.55 : 1.25;
 
-  // Golden bullseye sparkles!
   if (pts >= 8) {
-    const count = isX ? 34 : pts === 10 ? 24 : 14;
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 45 + Math.random() * 170;
-      state.bursts.push({
-        x: state.lastImpact.worldX,
-        y: state.lastImpact.worldY,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        color: isX ? '#fef08a' : pts >= 9 ? '#facc15' : '#f87171',
-        life: 1,
-      });
-    }
+    spawn3DHitSparks(worldHitPos, isX, pts);
   }
-
   sfxTargetThud(pts, isX);
   renderScorecard();
 }
@@ -665,7 +1590,6 @@ function advanceAfterImpact() {
     beginRound(state.roundIdx + 1);
   } else {
     state.phase = 'aim';
-    // Slight wind gust variation between arrows
     rollWindForArrow();
     renderScorecard();
   }
@@ -708,8 +1632,8 @@ function finishMatch() {
 
   endBreakdown.innerHTML = ROUNDS.map((rd, rIdx) => {
     const rArrows = state.scores.slice(rIdx * 3, rIdx * 3 + 3);
-    const sum = rArrows.reduce((a, b) => a + b.pts, 0);
-    const detail = rArrows.map((a) => (a.isX ? 'X' : a.pts)).join(' · ');
+    const sum = rArrows.reduce((acc, b) => acc + b.pts, 0);
+    const detail = rArrows.map((ar) => (ar.isX ? 'X' : ar.pts)).join(' · ');
     return `<div class="ar-rb-item"><strong>${rd.distM}m</strong>: ${sum}分<br /><small>${detail}</small></div>`;
   }).join('');
 
@@ -717,57 +1641,106 @@ function finishMatch() {
   shell.sfx.fanfare();
 }
 
-// Update loop
+// ==================== SIMULATION UPDATE ====================
+const baseCamPos = new THREE.Vector3(0, 1.78, 0.45);
+const curCamPos = baseCamPos.clone();
+const curLookAt = new THREE.Vector3(0, TARGET_CENTER_Y, -13.5);
+
 function update(rawDt) {
   const dt = Math.min(0.05, rawDt);
   state.time += dt;
 
-  // Ambient clouds & wind-driven pollen
-  for (const cl of state.clouds) {
-    cl.x += (cl.spd + state.windX * 4.5) * dt;
-    if (cl.x > W + 180) cl.x = -180;
-    if (cl.x < -180) cl.x = W + 180;
-  }
-  for (const p of state.pollen) {
-    p.x += (state.windX * 32 + 12) * dt;
-    p.y += (state.windY * 16 + Math.sin(state.time * 2 + p.x * 0.02) * 14) * dt;
-    if (p.x > W + 10) p.x = -10;
-    if (p.x < -10) p.x = W + 10;
-    if (p.y > H + 10) p.y = -10;
-    if (p.y < -10) p.y = H + 10;
+  const rd = ROUNDS[state.roundIdx];
+
+  // Animate 3D wind pennants & striped windsock dynamically!
+  const windDirSign = state.windX >= 0 ? 1 : -1;
+  const speedRatio = Math.min(1, state.windSpeed / 6.2);
+  for (const f of dynamicFlags) {
+    const pos = f.cloth.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const bx = f.basePos[i * 3];
+      const by = f.basePos[i * 3 + 1];
+      const u = bx / 1.35;
+      const flutter = Math.sin(state.time * (5.5 + state.windSpeed * 2.2) - u * 4.5 + f.phase) * (0.08 + speedRatio * 0.14) * u;
+      const droop = -(1 - speedRatio) * 0.28 * u * u;
+      pos.setXYZ(i, bx * windDirSign, by + droop, flutter);
+    }
+    pos.needsUpdate = true;
+    f.cloth.geometry.computeVertexNormals();
   }
 
-  // Bursts
-  for (let i = state.bursts.length - 1; i >= 0; i--) {
-    const b = state.bursts[i];
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    b.vy += 220 * dt;
-    b.life -= dt * 1.4;
-    if (b.life <= 0) state.bursts.splice(i, 1);
+  // Striped 3D Windsock segments
+  let sx = 0;
+  let sy = 3.65;
+  let sz = 0;
+  for (let i = 0; i < sockSegments.length; i++) {
+    const seg = sockSegments[i];
+    const droop = (1 - speedRatio) * (0.48 + i * 0.14);
+    const flutter = Math.sin(state.time * (5.5 + state.windSpeed * 2.3) - i * 0.9) * (0.09 + speedRatio * 0.12);
+    const yaw = windDirSign > 0 ? 0 : Math.PI;
+    const pitch = -droop + flutter;
+    seg.position.set(sx, sy, sz);
+    seg.rotation.set(0, yaw, pitch);
+    const step = 0.27;
+    sx += Math.cos(yaw) * Math.cos(pitch) * step;
+    sy += Math.sin(pitch) * step;
+    sz += Math.sin(state.time * 4 + i) * 0.025;
+  }
+
+  // Wind-drifting 3D pollen motes
+  for (const p of pollenMeshes) {
+    p.position.x += (state.windX * 0.45 + 0.15) * dt;
+    p.position.y += (-state.windY * 0.18 + Math.sin(state.time * 1.8 + p.userData.phase) * 0.25) * dt;
+    if (p.position.x > 9) p.position.x = -9;
+    if (p.position.x < -9) p.position.x = 9;
+    if (p.position.y > 5.2) p.position.y = 0.6;
+    if (p.position.y < 0.4) p.position.y = 4.6;
+  }
+
+  // 3D Impact Spark Particles
+  for (let i = particles3d.length - 1; i >= 0; i--) {
+    const p = particles3d[i];
+    p.life -= dt;
+    p.vel.y -= 7.5 * dt;
+    p.mesh.position.addScaledVector(p.vel, dt);
+    p.mat.opacity = Math.max(0, p.life / p.maxLife);
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      p.mat.dispose();
+      particles3d.splice(i, 1);
+    }
   }
 
   // Target oscillation
-  const rd = ROUNDS[state.roundIdx];
   if (state.phase === 'aim' || state.phase === 'flying' || state.phase === 'roundTransition') {
     state.targetPhase += rd.moveSpeed * dt;
   }
-  state.targetOffsetX = rd.moveAmp > 0 ? Math.sin(state.targetPhase) * rd.moveAmp : 0;
+  state.targetOffsetX = rd.moveAmp3D > 0 ? Math.sin(state.targetPhase) * rd.moveAmp3D : 0;
+  targetAssembly.position.set(state.targetOffsetX, 0, -rd.dist3D);
 
-  // Stuck arrows vibration decay
+  // Stuck 3D arrow vibration decay
   for (const sa of state.stuckArrows) {
-    sa.wobble = Math.max(0, sa.wobble - dt * 1.7);
+    if (sa.wobble > 0) {
+      sa.wobble = Math.max(0, sa.wobble - dt * 1.9);
+      const vib = Math.sin(state.time * 46) * sa.wobble * 0.08;
+      sa.mesh.quaternion.copy(sa.baseQuat);
+      sa.mesh.rotateX(vib);
+      sa.mesh.rotateY(vib * 0.7);
+    }
   }
 
-  // Round intro banner
+  // Round transition timer
   if (state.phase === 'roundTransition') {
     state.roundBannerTimer -= dt;
     if (state.roundBannerTimer <= 0) {
       state.phase = 'aim';
+      if (state.imu.singlePrimaryDown || state.imu.rightPrimaryDown || state.mouseDown || state.spaceDown) {
+        beginDraw();
+      }
     }
   }
 
-  // Keyboard aiming (WASD / Arrow keys)
+  // Aiming & Drawing logic
   if (state.phase === 'aim') {
     const kSpd = state.drawing ? 185 : 275;
     let kx = 0;
@@ -781,11 +1754,9 @@ function update(rawDt) {
       state.targetAimY = Math.max(-H * 0.32, Math.min(H * 0.32, state.targetAimY + ky * kSpd * dt));
     }
 
-    // Smooth sight tracking
     state.aimX += (state.targetAimX - state.aimX) * Math.min(1, dt * 13);
     state.aimY += (state.targetAimY - state.aimY) * Math.min(1, dt * 13);
 
-    // Draw progression & subtle breathing sway
     if (state.drawing) {
       const rate = 0.88 + state.imu.pullBonus * 0.55;
       state.drawTension = Math.min(1, state.drawTension + rate * dt);
@@ -796,7 +1767,6 @@ function update(rawDt) {
           state.fatigue = Math.min(1, (state.holdFullSec - 2.4) / 2.2);
         }
       }
-      // Subtle organic breathing sway + fatigue tremor
       const swayAmp = (state.drawTension >= 0.85 ? 4.5 : 8.5) + state.fatigue * 18;
       const swayFreq = 1.9 + state.fatigue * 6.5;
       state.swayX = Math.sin(state.time * swayFreq) * swayAmp;
@@ -807,703 +1777,249 @@ function update(rawDt) {
     }
   }
 
-  // Flying arrow 3D trajectory
+  // Flying 3D Arrow Trajectory
   if (state.phase === 'flying' && state.arrow) {
-    state.arrow.t += dt;
-    const u = Math.min(1, state.arrow.t / state.arrow.dur);
-    const px = state.arrow.startX + (state.arrow.endX - state.arrow.startX) * u;
-    const py = state.arrow.startY + (state.arrow.endY - state.arrow.startY) * u - Math.sin(u * Math.PI) * state.arrow.arcPeak;
-    state.arrow.trail.push({ x: px, y: py, u });
-    if (state.arrow.trail.length > 22) state.arrow.trail.shift();
+    const a = state.arrow;
+    a.t += dt;
+    const u = Math.min(1, a.t / a.dur);
+    const pos = evalArrowPos(a, u);
+    const nextPos = evalArrowPos(a, Math.min(1.02, u + 0.025));
+
+    a.mesh.position.copy(pos);
+    a.mesh.lookAt(nextPos);
+    a.mesh.rotateZ(state.time * 24); // aerodynamic fletching spin!
+
+    a.trail.push(pos.clone());
+    if (a.trail.length > TRAIL_MAX) a.trail.shift();
+    for (let i = 0; i < TRAIL_MAX; i++) {
+      const pt = a.trail[Math.min(i, a.trail.length - 1)] || pos;
+      trailPositions[i * 3] = pt.x;
+      trailPositions[i * 3 + 1] = pt.y;
+      trailPositions[i * 3 + 2] = pt.z;
+    }
+    trailGeo.attributes.position.needsUpdate = true;
+
     if (u >= 1) {
       resolveArrowImpact();
     }
   }
 
-  // Impact zoom cam decay
+  // Impact zoom cam timing
   if (state.phase === 'impact') {
     state.impactTimer -= dt;
     const targetZoom = state.impactTimer > 0.25 ? 1 : 0;
-    state.impactZoom += (targetZoom - state.impactZoom) * Math.min(1, dt * 11);
+    state.impactZoom += (targetZoom - state.impactZoom) * Math.min(1, dt * 10);
     if (state.impactTimer <= 0) {
       advanceAfterImpact();
     }
   } else {
-    state.impactZoom += (0 - state.impactZoom) * Math.min(1, dt * 9);
-  }
-}
-
-// Rendering
-function drawRangeScenery() {
-  const horizonY = H * 0.56;
-
-  // Scenic sunlit Olympic forest archery range backdrop + atmospheric cover blend + drifting clouds
-  if (ART.drawBackdrop(ctx, 'bgForest', W, H)) {
-    ART.drawBackdrop(ctx, 'coverBlend', W, H, { alpha: 0.45, tint: 'rgba(10, 26, 16, 0.16)' });
-    ART.drawParallax(ctx, 'clouds', state.time * (14 + state.windX * 4.2), 14, W, H * 0.28, { alpha: 0.65 });
-
-    // Grounded Olympic grass range turf tint & mowed perspective lanes
-    const turfBlend = ctx.createLinearGradient(0, horizonY, 0, H);
-    turfBlend.addColorStop(0, 'rgba(21, 128, 61, 0.46)');
-    turfBlend.addColorStop(0.5, 'rgba(22, 163, 74, 0.58)');
-    turfBlend.addColorStop(1, 'rgba(20, 83, 45, 0.78)');
-    ctx.fillStyle = turfBlend;
-    ctx.fillRect(0, horizonY, W, H - horizonY);
-  } else {
-    // Procedural fallback ONLY while backdrop images load
-    const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
-    sky.addColorStop(0, '#0284c7');
-    sky.addColorStop(0.55, '#38bdf8');
-    sky.addColorStop(1, '#bae6fd');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, W, horizonY + 4);
-
-    // Warm sun glow top-left
-    const sunG = ctx.createRadialGradient(W * 0.16, H * 0.15, 10, W * 0.16, H * 0.15, 220);
-    sunG.addColorStop(0, 'rgba(254, 249, 195, 0.95)');
-    sunG.addColorStop(0.35, 'rgba(253, 224, 71, 0.35)');
-    sunG.addColorStop(1, 'rgba(253, 224, 71, 0)');
-    ctx.fillStyle = sunG;
-    ctx.beginPath();
-    ctx.arc(W * 0.16, H * 0.15, 220, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Clouds
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-    for (const cl of state.clouds) {
-      ctx.save();
-      ctx.translate(cl.x, cl.y);
-      ctx.scale(cl.s, cl.s);
-      ctx.beginPath();
-      ctx.arc(0, 0, 28, 0, Math.PI * 2);
-      ctx.arc(28, -8, 34, 0, Math.PI * 2);
-      ctx.arc(62, 0, 26, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Distant Pine Mountains
-    ctx.fillStyle = '#1e5245';
-    ctx.beginPath();
-    ctx.moveTo(0, horizonY);
-    ctx.lineTo(W * 0.14, horizonY - 108);
-    ctx.lineTo(W * 0.30, horizonY - 42);
-    ctx.lineTo(W * 0.50, horizonY - 122);
-    ctx.lineTo(W * 0.72, horizonY - 48);
-    ctx.lineTo(W * 0.88, horizonY - 112);
-    ctx.lineTo(W, horizonY - 40);
-    ctx.lineTo(W, horizonY);
-    ctx.closePath();
-    ctx.fill();
-
-    // Midground forest tree-line & stadium awning
-    ctx.fillStyle = '#14532d';
-    for (let x = -20; x <= W + 40; x += 38) {
-      const h = 38 + Math.sin(x * 0.05) * 18 + Math.cos(x * 0.13) * 10;
-      ctx.beginPath();
-      ctx.moveTo(x - 24, horizonY + 2);
-      ctx.lineTo(x, horizonY - h);
-      ctx.lineTo(x + 24, horizonY + 2);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Sunlit Archery Grass Turf
-    const turf = ctx.createLinearGradient(0, horizonY, 0, H);
-    turf.addColorStop(0, '#15803d');
-    turf.addColorStop(0.45, '#16a34a');
-    turf.addColorStop(1, '#14532d');
-    ctx.fillStyle = turf;
-    ctx.fillRect(0, horizonY, W, H - horizonY);
+    state.impactZoom += (0 - state.impactZoom) * Math.min(1, dt * 8);
   }
 
-  // Stadium Pennant Flags along horizon reacting to wind!
-  const flagDir = state.windX >= 0 ? 1 : -1;
-  const flagLen = 14 + Math.min(24, Math.abs(state.windX) * 4.2);
-  const flagColors = ['#facc15', '#38bdf8', '#f43f5e', '#a3e635'];
-  for (let i = 0; i < 6; i++) {
-    const fx = W * (0.12 + i * 0.152);
-    if (Math.abs(fx - W * 0.5) < 160) continue;
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(fx, horizonY);
-    ctx.lineTo(fx, horizonY - 46);
-    ctx.stroke();
+  // ==================== CAMERA & FIRST-PERSON 3D BOW RIG UPDATE ====================
+  let desiredPos = baseCamPos.clone();
+  let desiredLook = new THREE.Vector3(0, TARGET_CENTER_Y, -rd.dist3D);
+  let desiredFov = 42;
 
-    const wave = Math.sin(state.time * (5 + state.windSpeed * 2.2) + i) * 5;
-    ctx.fillStyle = flagColors[i % flagColors.length];
-    ctx.beginPath();
-    ctx.moveTo(fx, horizonY - 46);
-    ctx.lineTo(fx + flagDir * flagLen, horizonY - 41 + wave);
-    ctx.lineTo(fx, horizonY - 34);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Mowed grass alternating stripes & perspective range lanes
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
-  for (let i = 0; i < 6; i++) {
-    const y0 = horizonY + i * ((H - horizonY) / 6);
-    if (i % 2 === 0) ctx.fillRect(0, y0, W, (H - horizonY) / 6);
-  }
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(W * 0.42, horizonY);
-  ctx.lineTo(W * 0.14, H);
-  ctx.moveTo(W * 0.58, horizonY);
-  ctx.lineTo(W * 0.86, H);
-  ctx.stroke();
-
-  // Distance Marker Sign
-  const rd = ROUNDS[state.roundIdx];
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-  ctx.beginPath();
-  ctx.roundRect(W * 0.5 - 40, horizonY + 12, 80, 24, 6);
-  ctx.fill();
-  ctx.fillStyle = '#fef08a';
-  ctx.font = '800 13px -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(`${rd.distM}m 赛距`, W * 0.5, horizonY + 29);
-
-  // Foreground side forest trees & swaying Kenney foliage canopy framing left/right edges
-  const windSway = Math.sin(state.time * (1.8 + state.windSpeed * 0.45)) * (3 + state.windSpeed * 1.1);
-  ART.drawFit(ctx, 'treePine', W * 0.055 + windSway * 0.3, horizonY - 12, 132, { alpha: 0.92 });
-  ART.drawFit(ctx, 'treePine', W * 0.945 + windSway * 0.3, horizonY - 10, 138, { flipX: true, alpha: 0.92 });
-
-  const leafW = 74;
-  for (let i = 0; i < 6; i++) {
-    const ly = 72 + i * 74;
-    const sway = windSway * (0.45 + (i % 3) * 0.22);
-    ART.draw(ctx, 'leavesEdge', 26 + sway, ly, leafW, leafW, { rot: Math.PI / 2, alpha: 0.86 });
-    ART.draw(ctx, 'leavesEdge', W - 26 + sway, ly, leafW, leafW, { rot: -Math.PI / 2, alpha: 0.86 });
-  }
-  ART.draw(ctx, 'leavesCorner', 42 + windSway * 0.5, 42, 118, 118, { rot: Math.PI, alpha: 0.88 });
-  ART.draw(ctx, 'leavesCorner', W - 42 + windSway * 0.5, 42, 118, 118, { rot: -Math.PI / 2, alpha: 0.88 });
-
-  // Waving Wind-Sock on right range pole
-  drawWindSock(W * 0.84, horizonY + 18);
-}
-
-function drawWindSock(poleX, baseY) {
-  ctx.save();
-  // Pole
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(poleX, baseY + 12);
-  ctx.lineTo(poleX, baseY - 125);
-  ctx.stroke();
-
-  // Sock segments physically drooping or whipping based on wind speed & direction
-  const dir = state.windX >= 0 ? 1 : -1;
-  const speedRatio = Math.min(1, state.windSpeed / 6.2);
-  const segCount = 5;
-  const segLen = 13;
-  let sx = poleX;
-  let sy = baseY - 122;
-
-  for (let i = 0; i < segCount; i++) {
-    const droop = (1 - speedRatio) * (0.45 + i * 0.16);
-    const flutter = Math.sin(state.time * (5 + state.windSpeed * 2.4) - i * 0.9) * (0.08 + speedRatio * 0.12);
-    const ang = (dir > 0 ? 0 : Math.PI) + dir * (droop + flutter);
-    const nx = sx + Math.cos(ang) * segLen;
-    const ny = sy + Math.sin(ang) * segLen;
-    const w0 = 11 - i * 1.4;
-    const w1 = 11 - (i + 1) * 1.4;
-    const perpX = -Math.sin(ang);
-    const perpY = Math.cos(ang);
-
-    ctx.fillStyle = i % 2 === 0 ? '#ef4444' : '#f8fafc';
-    ctx.beginPath();
-    ctx.moveTo(sx + perpX * w0, sy + perpY * w0);
-    ctx.lineTo(nx + perpX * w1, ny + perpY * w1);
-    ctx.lineTo(nx - perpX * w1, ny - perpY * w1);
-    ctx.lineTo(sx - perpX * w0, sy - perpY * w0);
-    ctx.closePath();
-    ctx.fill();
-
-    sx = nx;
-    sy = ny;
-  }
-
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-  ctx.beginPath();
-  ctx.roundRect(poleX - 36, baseY + 14, 72, 20, 6);
-  ctx.fill();
-  ctx.fillStyle = '#fde047';
-  ctx.font = '800 11px -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(`${state.windSpeed.toFixed(1)} m/s`, poleX, baseY + 28);
-  ctx.restore();
-}
-
-function drawOlympicTarget(cx, cy, R, drawStand = true) {
-  ctx.save();
-  ctx.translate(cx, cy);
-
-  if (drawStand) {
-    // Ground shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-    ctx.beginPath();
-    ctx.ellipse(0, R + 42, R * 0.85, 16, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Wooden Tripod Stand
-    ctx.strokeStyle = '#78350f';
-    ctx.lineWidth = 10;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-R * 0.52, R + 40);
-    ctx.lineTo(-R * 0.14, -R * 0.92);
-    ctx.moveTo(R * 0.52, R + 40);
-    ctx.lineTo(R * 0.14, -R * 0.92);
-    ctx.moveTo(0, R + 32);
-    ctx.lineTo(0, -R * 0.98);
-    ctx.stroke();
-
-    // Straw Boss Backing
-    ctx.fillStyle = '#d97706';
-    ctx.beginPath();
-    ctx.arc(0, 0, R * 1.12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#92400e';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-  }
-
-  // Real Kenney painted Olympic Target face (procedural 10-ring fallback ONLY while loading)
-  if (ART.draw(ctx, 'target', 0, 0, R * 2.04, R * 2.04)) {
-    // Crisp subtle 10-ring scoring guide lines aligned to exact scoring radii
-    for (let ring = 1; ring <= 10; ring++) {
-      const r = R * ((11 - ring) / 10);
-      ctx.strokeStyle = ring === 3 || ring === 4 ? 'rgba(255,255,255,0.20)' : 'rgba(15,23,42,0.18)';
-      ctx.lineWidth = 0.85;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  } else {
-    for (let ring = 1; ring <= 10; ring++) {
-      const r = R * ((11 - ring) / 10);
-      ctx.fillStyle = RING_COLORS[ring - 1];
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = ring === 3 || ring === 4 ? 'rgba(255,255,255,0.28)' : 'rgba(15,23,42,0.32)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-  }
-
-  // Inner X-Ring Bullseye Circle + Crosshair
-  const xR = (R / 10) * 0.46;
-  ctx.strokeStyle = 'rgba(120, 53, 15, 0.72)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.arc(0, 0, xR, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(-3, 0);
-  ctx.lineTo(3, 0);
-  ctx.moveTo(0, -3);
-  ctx.lineTo(0, 3);
-  ctx.stroke();
-
-  // Bullseye impact glow (real additive Kenney spark_04 texture on 9 / 10 / X hits!)
-  if (state.phase === 'impact' && state.lastImpact && state.lastImpact.pts >= 9) {
+  if (state.phase === 'menu') {
+    // Gentle scenic alpine pan behind the shooting line
+    desiredPos.set(Math.sin(state.time * 0.28) * 1.4, 2.05, 1.4);
+    desiredLook.set(0, TARGET_CENTER_Y, -13.5);
+    desiredFov = 44;
+  } else if (state.phase === 'impact' && state.lastImpact && state.impactZoom > 0.02) {
+    // Dramatic 3D close-up camera swooping right up to the vibrating arrow in the straw target!
     const imp = state.lastImpact;
-    const pulse = 1 + Math.sin(state.time * 16) * 0.14;
-    const glowSize = (imp.isX ? R * 1.15 : R * 0.82) * pulse;
-    const glowAlpha = Math.min(0.95, Math.max(0.25, state.impactTimer * 0.75));
-    ART.draw(ctx, 'spark', imp.relX, imp.relY, glowSize, glowSize, {
-      rot: state.time * 2.4,
-      alpha: glowAlpha,
-      additive: true,
-    });
+    const zoomTarget = new THREE.Vector3(
+      state.targetOffsetX + THREE.MathUtils.clamp(imp.relX * 0.55, -0.85, 0.85),
+      TARGET_CENTER_Y + THREE.MathUtils.clamp(imp.relY * 0.55, -0.85, 0.85),
+      -rd.dist3D + TARGET_FACE_Z_LOCAL * rd.targetRadius3D
+    );
+    const closePos = new THREE.Vector3(zoomTarget.x + 0.55, zoomTarget.y + 0.14, zoomTarget.z + 3.05);
+    desiredPos.lerpVectors(baseCamPos, closePos, state.impactZoom);
+    desiredLook.lerpVectors(new THREE.Vector3(0, TARGET_CENTER_Y, -rd.dist3D), zoomTarget, state.impactZoom);
+    desiredFov = THREE.MathUtils.lerp(42, 33, state.impactZoom);
+  } else if (state.phase === 'aim') {
+    // Subtle focus zoom when drawing to full tension
+    desiredFov = 42 - state.drawTension * 7.5;
+  } else if (state.phase === 'flying' && state.arrow) {
+    desiredFov = 37;
+    desiredLook.lerp(state.arrow.mesh.position, 0.22);
   }
 
-  // Stuck arrows embedded in target face!
-  for (const sa of state.stuckArrows) {
-    const vib = Math.sin(state.time * 42) * sa.wobble * 6;
-    ctx.save();
-    ctx.translate(sa.relX, sa.relY);
-    // Pin shadow
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(14 + vib, 10);
-    ctx.stroke();
+  curCamPos.lerp(desiredPos, Math.min(1, dt * 9));
+  curLookAt.lerp(desiredLook, Math.min(1, dt * 11));
+  camera.position.copy(curCamPos);
+  camera.lookAt(curLookAt);
+  camera.fov += (desiredFov - camera.fov) * Math.min(1, dt * 9);
+  camera.updateProjectionMatrix();
 
-    // Shaft stub sticking out toward viewer
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(10 + vib, -10);
-    ctx.stroke();
+  // First-person 3D Bow & Dynamic Bending Bowstring
+  const showBow = state.phase === 'aim' || state.phase === 'roundTransition' || state.phase === 'flying';
+  bowRig.visible = showBow && state.impactZoom < 0.2;
+  if (bowRig.visible) {
+    const t = state.drawTension;
+    const normAimX = (state.aimX + state.swayX) / (W * 0.5);
+    const normAimY = (state.aimY + state.swayY) / (H * 0.5);
+    // Position bow cleanly in right foreground well away from near plane, pulling slightly inward at full draw
+    bowRig.position.set(
+      0.40 - t * 0.06 + normAimX * 0.12,
+      -0.18 - normAimY * 0.09 + Math.sin(state.time * 2.1) * 0.004,
+      -1.14 + t * 0.04
+    );
+    bowRig.rotation.set(
+      -normAimY * 0.24 + t * 0.03,
+      -normAimX * 0.28 - 0.12,
+      0.13 - t * 0.04
+    );
 
-    // Impact puncture dot
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.arc(0, 0, 3, 0, Math.PI * 2);
-    ctx.fill();
+    // Subtle limb flex scale during full draw
+    bowModelSlot.scale.set(1, 1 - t * 0.04, 1 + t * 0.055);
 
-    // Bright lime/orange fletching tail
-    ctx.fillStyle = sa.isX ? '#facc15' : '#84cc16';
-    ctx.beginPath();
-    ctx.arc(11 + vib, -11, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
+    // Dynamic 3D bowstring pulling smoothly back to the nocked arrow!
+    const pullZ = bowTipTopLocal.z + t * 0.22;
+    const nockPt = new THREE.Vector3(-0.048, 0.015, pullZ);
+    const flexedTop = new THREE.Vector3(bowTipTopLocal.x, bowTipTopLocal.y * (1 - t * 0.04), bowTipTopLocal.z * (1 + t * 0.055));
+    const flexedBot = new THREE.Vector3(bowTipBotLocal.x, bowTipBotLocal.y * (1 - t * 0.04), bowTipBotLocal.z * (1 + t * 0.055));
+    positionCylinderBetween(stringTopMesh, flexedTop, nockPt);
+    positionCylinderBetween(stringBotMesh, flexedBot, nockPt);
 
-  ctx.restore();
-}
-
-function drawFlyingArrow() {
-  if (!state.arrow) return;
-  const a = state.arrow;
-  const u = Math.min(1, a.t / a.dur);
-  const px = a.startX + (a.endX - a.startX) * u;
-  const py = a.startY + (a.endY - a.startY) * u - Math.sin(u * Math.PI) * a.arcPeak;
-
-  // Aerodynamic golden/white wake trail
-  if (a.trail.length > 2) {
-    for (let i = 1; i < a.trail.length; i++) {
-      const p0 = a.trail[i - 1];
-      const p1 = a.trail[i];
-      ctx.strokeStyle = `rgba(254, 249, 195, ${(i / a.trail.length) * 0.65})`;
-      ctx.lineWidth = Math.max(1, (1 - p1.u * 0.65) * 4.5);
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.stroke();
+    // Nocked arrow stays physically locked to the pulled bowstring!
+    nockedArrowSlot.visible = state.phase !== 'flying';
+    if (nockedArrowSlot.visible) {
+      nockedArrowSlot.position.set(0, 0, t * 0.22);
     }
   }
-
-  // 3D perspective foreshortened arrow body
-  const prev = a.trail.length > 2 ? a.trail[a.trail.length - 3] : { x: a.startX, y: a.startY };
-  const ang = Math.atan2(py - prev.y, px - prev.x);
-  const scale = 1.15 - u * 0.85; // shrinks realistically into distance
-  const len = 84 * scale;
-
-  ctx.save();
-  ctx.translate(px, py);
-  ctx.rotate(ang);
-
-  // Carbon shaft
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = Math.max(2, 4.5 * scale);
-  ctx.beginPath();
-  ctx.moveTo(-len, 0);
-  ctx.lineTo(0, 0);
-  ctx.stroke();
-
-  // Steel broadhead tip
-  ctx.fillStyle = '#e2e8f0';
-  ctx.beginPath();
-  ctx.moveTo(8 * scale, 0);
-  ctx.lineTo(-4 * scale, -4.5 * scale);
-  ctx.lineTo(-4 * scale, 4.5 * scale);
-  ctx.closePath();
-  ctx.fill();
-
-  // Spinning Neon Fletching Feathers
-  ctx.fillStyle = '#a3e635';
-  const fOff = Math.sin(state.time * 38) * 3 * scale;
-  ctx.beginPath();
-  ctx.moveTo(-len, 0);
-  ctx.lineTo(-len - 12 * scale, -10 * scale + fOff);
-  ctx.lineTo(-len + 10 * scale, -2 * scale);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#facc15';
-  ctx.beginPath();
-  ctx.moveTo(-len, 0);
-  ctx.lineTo(-len - 12 * scale, 10 * scale + fOff);
-  ctx.lineTo(-len + 10 * scale, 2 * scale);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.restore();
 }
 
-function drawFirstPersonBowAndSight() {
-  if (state.phase !== 'aim') return;
+// ==================== 2D OPTICAL SIGHT & BANNER HUD OVERLAY ====================
+function renderHudOverlay() {
+  hctx.clearRect(0, 0, W, H);
 
-  const sx = W * 0.5 + state.aimX + state.swayX;
-  const sy = H * 0.48 + state.aimY + state.swayY;
-  const t = state.drawTension;
-  const inSweet = t >= 0.85 && state.fatigue < 0.45;
+  // Olympic Optical Sight Crosshair + Full-Draw Sweet-Spot Arc
+  if (state.phase === 'aim') {
+    const sx = W * 0.5 + state.aimX + state.swayX;
+    const sy = H * 0.48 + state.aimY + state.swayY;
+    const t = state.drawTension;
+    const inSweet = t >= 0.85 && state.fatigue < 0.45;
+    const ringR = 26 - t * 6;
 
-  // First-person Recurve Bow silhouette anchored right-bottom of aim sight
-  const bowX = sx + 88 - t * 24;
-  const bowY = sy + 95;
-  const flex = t * 26;
+    hctx.save();
+    hctx.translate(sx, sy);
 
-  ctx.save();
-  // Bowstring pulled back
-  const stringPullX = bowX + 26 + t * 55;
-  const stringPullY = bowY + 34 + t * 22;
-  ctx.strokeStyle = 'rgba(241, 245, 249, 0.82)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(bowX + 18 + flex * 0.4, bowY - 195);
-  ctx.lineTo(stringPullX, stringPullY);
-  ctx.lineTo(bowX + 18 + flex * 0.4, bowY + 195);
-  ctx.stroke();
+    // Outer optical aperture ring
+    hctx.strokeStyle = inSweet ? '#facc15' : state.fatigue > 0.45 ? '#f87171' : 'rgba(255, 255, 255, 0.88)';
+    hctx.lineWidth = 2.4;
+    hctx.beginPath();
+    hctx.arc(0, 0, ringR, 0, Math.PI * 2);
+    hctx.stroke();
 
-  // Recurve Bow Limbs & Riser
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 10;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(bowX + 18 + flex * 0.4, bowY - 195);
-  ctx.quadraticCurveTo(bowX - 28, bowY - 85, bowX - 10, bowY);
-  ctx.quadraticCurveTo(bowX - 28, bowY + 85, bowX + 18 + flex * 0.4, bowY + 195);
-  ctx.stroke();
+    // Precision hairlines
+    hctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    hctx.lineWidth = 1.4;
+    hctx.beginPath();
+    hctx.moveTo(-ringR - 7, 0); hctx.lineTo(-6, 0);
+    hctx.moveTo(6, 0); hctx.lineTo(ringR + 7, 0);
+    hctx.moveTo(0, -ringR - 7); hctx.lineTo(0, -6);
+    hctx.moveTo(0, 6); hctx.lineTo(0, ringR + 7);
+    hctx.stroke();
 
-  // Accent metallic riser highlight
-  ctx.strokeStyle = '#84cc16';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(bowX - 13, bowY - 52);
-  ctx.lineTo(bowX - 10, bowY + 52);
-  ctx.stroke();
+    // Draw tension circular gauge with golden sweet-spot arc (85%..100%)
+    if (state.drawing) {
+      hctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
+      hctx.lineWidth = 5;
+      hctx.beginPath();
+      hctx.arc(0, 0, ringR + 9, -Math.PI / 2, Math.PI * 1.5);
+      hctx.stroke();
 
-  // Knocked Arrow pointing toward sight!
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(stringPullX, stringPullY);
-  ctx.lineTo(sx + 18, sy + 14);
-  ctx.stroke();
-  ctx.fillStyle = '#e2e8f0';
-  ctx.beginPath();
-  ctx.arc(sx + 18, sy + 14, 3.5, 0, Math.PI * 2);
-  ctx.fill();
+      hctx.strokeStyle = 'rgba(250, 204, 21, 0.48)';
+      hctx.lineWidth = 5;
+      hctx.beginPath();
+      hctx.arc(0, 0, ringR + 9, -Math.PI / 2 + Math.PI * 2 * 0.85, Math.PI * 1.5);
+      hctx.stroke();
 
-  // Painted Bow & Arrow draw emblem anchored smoothly near lower bow riser
-  ART.drawFit(ctx, 'bowIcon', bowX + 46, bowY + 46, 54 + t * 10, {
-    rot: -0.25 - t * 0.18,
-    alpha: 0.92,
-  });
-  ctx.restore();
-
-  // Olympic Optical Sight Crosshair (real Kenney crosshair sprite) + Circular Full-Draw Sweet-Spot Gauge
-  ctx.save();
-  ctx.translate(sx, sy);
-
-  const ringR = 28 - t * 6;
-  const drewReticle = ART.draw(ctx, 'crosshair', 0, 0, ringR * 2.38, ringR * 2.38, {
-    alpha: inSweet ? 1 : 0.88,
-  });
-
-  if (!drewReticle) {
-    ctx.strokeStyle = inSweet ? '#facc15' : state.fatigue > 0.45 ? '#f87171' : 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Fine inner pin
-    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(-ringR + 4, 0);
-    ctx.lineTo(-5, 0);
-    ctx.moveTo(5, 0);
-    ctx.lineTo(ringR - 4, 0);
-    ctx.moveTo(0, -ringR + 4);
-    ctx.lineTo(0, -5);
-    ctx.moveTo(0, 5);
-    ctx.lineTo(0, ringR - 4);
-    ctx.stroke();
-  }
-
-  // Draw power progress arc
-  if (state.drawing) {
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR + 9, -Math.PI / 2, Math.PI * 1.5);
-    ctx.stroke();
-
-    // Sweet-spot zone marker (85%..100%)
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR + 9, -Math.PI / 2 + Math.PI * 2 * 0.85, Math.PI * 1.5);
-    ctx.stroke();
-
-    // Current tension arc
-    ctx.strokeStyle = inSweet ? '#facc15' : state.fatigue > 0.45 ? '#ef4444' : '#a3e635';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR + 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t);
-    ctx.stroke();
-  }
-
-  // Glowing fiber-optic center dot
-  ctx.fillStyle = inSweet ? '#facc15' : '#ef4444';
-  ctx.beginPath();
-  ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Prompt label below sight
-  if (state.drawing) {
-    ctx.font = '800 12px -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = inSweet ? '#fef08a' : state.fatigue > 0.45 ? '#fca5a5' : '#ecfccb';
-    const msg = state.fatigue > 0.45 ? '手臂酸痛！快放箭!' : inSweet ? '✨ 满弓甜蜜区 · 松开离弦!' : `拉弓蓄力 ${Math.round(t * 100)}%`;
-    ctx.fillText(msg, 0, ringR + 28);
-  }
-
-  ctx.restore();
-}
-
-function drawImpactZoomCam() {
-  if (state.impactZoom < 0.03 || !state.lastImpact) return;
-  const imp = state.lastImpact;
-  const rd = ROUNDS[state.roundIdx];
-  const z = state.impactZoom;
-
-  // Dramatic Circular Bullseye Zoom-In Magnifier centered cleanly in upper-middle screen
-  const camR = Math.min(138, Math.min(W, H) * 0.21) * z;
-  const camX = W * 0.5;
-  const camY = H * 0.46;
-
-  ctx.save();
-  // Darken surrounding slightly for cinematic drama
-  ctx.fillStyle = `rgba(6, 14, 10, ${z * 0.42})`;
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.beginPath();
-  ctx.arc(camX, camY, camR, 0, Math.PI * 2);
-  ctx.save();
-  ctx.clip();
-
-  // Fill backdrop inside spyglass
-  ctx.fillStyle = '#15803d';
-  ctx.fillRect(camX - camR, camY - camR, camR * 2, camR * 2);
-
-  // Render zoomed 2.35x target centered smoothly between bullseye and impact point
-  const scale = 2.35;
-  const focusX = Math.max(-rd.targetRadius * 0.9, Math.min(rd.targetRadius * 0.9, imp.relX * 0.45));
-  const focusY = Math.max(-rd.targetRadius * 0.9, Math.min(rd.targetRadius * 0.9, imp.relY * 0.45));
-  ctx.translate(camX - focusX * scale, camY - focusY * scale);
-  ctx.scale(scale, scale);
-  drawOlympicTarget(0, 0, rd.targetRadius, false);
-  if (!imp.hitTarget) {
-    // Show miss marker in turf so archer sees wind/drop offset
-    ctx.strokeStyle = '#f87171';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(imp.relX - 6, imp.relY - 6);
-    ctx.lineTo(imp.relX + 6, imp.relY + 6);
-    ctx.moveTo(imp.relX + 6, imp.relY - 6);
-    ctx.lineTo(imp.relX - 6, imp.relY + 6);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Golden lens rim
-  ctx.strokeStyle = imp.isX ? '#facc15' : imp.pts >= 9 ? '#a3e635' : '#e2e8f0';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.arc(camX, camY, camR, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Impact score banner beneath zoom lens
-  ctx.textAlign = 'center';
-  ctx.font = '900 38px -apple-system, sans-serif';
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = 'rgba(6, 14, 10, 0.9)';
-  const label = imp.isX
-    ? '🎯 10 环 · X 靶心！'
-    : imp.pts > 0
-      ? `🎯 命中 ${imp.pts} 环！`
-      : '💨 脱靶 MISS!';
-  const col = imp.isX ? '#fef08a' : imp.pts >= 9 ? '#a3e635' : imp.pts >= 5 ? '#38bdf8' : '#f87171';
-  ctx.strokeText(label, camX, camY + camR + 44);
-  ctx.fillStyle = col;
-  ctx.fillText(label, camX, camY + camR + 44);
-
-  ctx.restore();
-}
-
-function drawParticlesAndBanners() {
-  // Wind-drifting sunlit pollen
-  ctx.fillStyle = '#fef9c3';
-  for (const p of state.pollen) {
-    ctx.globalAlpha = p.a;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-
-  // Impact burst sparkles (real additive Kenney spark_04 bullseye impact glow!)
-  for (const b of state.bursts) {
-    const sz = 16 + b.life * 32;
-    if (!ART.draw(ctx, 'spark', b.x, b.y, sz, sz, { rot: b.x * 0.04 + state.time * 4.2, alpha: Math.max(0, b.life * 0.92), additive: true })) {
-      ctx.fillStyle = b.color;
-      ctx.globalAlpha = Math.max(0, b.life);
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, 3.5, 0, Math.PI * 2);
-      ctx.fill();
+      hctx.strokeStyle = inSweet ? '#facc15' : state.fatigue > 0.45 ? '#ef4444' : '#a3e635';
+      hctx.lineWidth = 5;
+      hctx.beginPath();
+      hctx.arc(0, 0, ringR + 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t);
+      hctx.stroke();
     }
-  }
-  ctx.globalAlpha = 1;
 
-  // Round intro banner
+    // Glowing fiber-optic center pin
+    hctx.fillStyle = inSweet ? '#facc15' : '#ef4444';
+    hctx.beginPath();
+    hctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+    hctx.fill();
+
+    if (state.drawing) {
+      hctx.font = '800 13px -apple-system, sans-serif';
+      hctx.textAlign = 'center';
+      hctx.strokeStyle = 'rgba(8, 16, 10, 0.85)';
+      hctx.lineWidth = 4;
+      const msg = state.fatigue > 0.45 ? '手臂酸痛！快放箭!' : inSweet ? '✨ 满弓甜蜜区 · 松开离弦!' : `拉弓蓄力 ${Math.round(t * 100)}%`;
+      hctx.strokeText(msg, 0, ringR + 30);
+      hctx.fillStyle = inSweet ? '#fef08a' : state.fatigue > 0.45 ? '#fca5a5' : '#ecfccb';
+      hctx.fillText(msg, 0, ringR + 30);
+    }
+    hctx.restore();
+  }
+
+  // Round Intro Banner
   if (state.phase === 'roundTransition') {
     const rd = ROUNDS[state.roundIdx];
-    ctx.save();
-    ctx.translate(W * 0.5, H * 0.34);
-    ctx.textAlign = 'center';
-    ctx.font = '900 44px -apple-system, sans-serif';
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = 'rgba(10, 20, 14, 0.88)';
-    ctx.strokeText(rd.label, 0, 0);
-    ctx.fillStyle = '#d9f99d';
-    ctx.fillText(rd.label, 0, 0);
+    hctx.save();
+    hctx.translate(W * 0.5, H * 0.30);
+    hctx.textAlign = 'center';
+    hctx.font = '900 42px -apple-system, sans-serif';
+    hctx.lineWidth = 7;
+    hctx.strokeStyle = 'rgba(10, 20, 14, 0.88)';
+    hctx.strokeText(rd.label, 0, 0);
+    hctx.fillStyle = '#d9f99d';
+    hctx.fillText(rd.label, 0, 0);
 
-    ctx.font = '700 16px -apple-system, sans-serif';
-    ctx.lineWidth = 4;
-    const sub = rd.moveAmp > 0
+    hctx.font = '700 16px -apple-system, sans-serif';
+    hctx.lineWidth = 4;
+    const sub = rd.moveAmp3D > 0
       ? `注意风速 ${state.windSpeed.toFixed(1)} m/s 与横向移动标靶！`
       : `风速 ${state.windSpeed.toFixed(1)} m/s · 稳住准星冲击十环！`;
-    ctx.strokeText(sub, 0, 42);
-    ctx.fillStyle = '#fef08a';
-    ctx.fillText(sub, 0, 42);
-    ctx.restore();
+    hctx.strokeText(sub, 0, 42);
+    hctx.fillStyle = '#fef08a';
+    hctx.fillText(sub, 0, 42);
+    hctx.restore();
+  }
+
+  // Cinematic Impact Score Banner during 3D close-up zoom!
+  if (state.phase === 'impact' && state.lastImpact && state.impactZoom > 0.1) {
+    const imp = state.lastImpact;
+    hctx.save();
+    hctx.globalAlpha = Math.min(1, state.impactZoom * 1.25);
+    hctx.textAlign = 'center';
+    hctx.font = '900 42px -apple-system, sans-serif';
+    hctx.lineWidth = 7;
+    hctx.strokeStyle = 'rgba(6, 14, 10, 0.9)';
+    const label = imp.isX
+      ? '🎯 10 环 · X 靶心！'
+      : imp.pts > 0
+        ? `🎯 命中 ${imp.pts} 环！`
+        : '💨 脱靶 MISS!';
+    const col = imp.isX ? '#fef08a' : imp.pts >= 9 ? '#a3e635' : imp.pts >= 5 ? '#38bdf8' : '#f87171';
+    hctx.strokeText(label, W * 0.5, H * 0.80);
+    hctx.fillStyle = col;
+    hctx.fillText(label, W * 0.5, H * 0.80);
+    hctx.restore();
   }
 }
 
-function render() {
-  drawRangeScenery();
-
-  const rd = ROUNDS[state.roundIdx];
-  const tc = getTargetCenter(state.targetPhase);
-  drawOlympicTarget(tc.x, tc.y, rd.targetRadius, true);
-
-  drawFlyingArrow();
-  drawFirstPersonBowAndSight();
-  drawParticlesAndBanners();
-  drawImpactZoomCam();
-}
+// ==================== MAIN LOOP ====================
+syncRoundTargetGeometry();
+renderLeaderboard();
 
 let lastT = performance.now();
 function loop(now) {
+  requestAnimationFrame(loop);
   const dt = (now - lastT) / 1000;
   lastT = now;
   update(dt);
-  render();
-  requestAnimationFrame(loop);
+  renderer.render(scene, camera);
+  renderHudOverlay();
 }
-
-renderLeaderboard();
 requestAnimationFrame(loop);

@@ -118,9 +118,9 @@ window.addEventListener('resize', () => {
 });
 
 const state = {
-  mode: 'arcade', // 'arcade' | 'ducks' | 'crisis'
-  weapon: 'lmg',  // 'lmg' | 'smg'
-  phase: 'menu',  // 'menu' | 'playing' | 'over'
+  mode: 'beachhead', // 'beachhead' | 'aircombat' | 'arcade' | 'ducks'
+  weapon: 'lmg',     // 'lmg' | 'smg'
+  phase: 'menu',     // 'menu' | 'playing' | 'over'
 
   score: 0,
   combo: 0,
@@ -215,6 +215,12 @@ function updateHUD() {
     hudProgressLabel.textContent = `第 ${state.wave}/5 波`;
     const alive = range3d.targets.filter((t) => !t.dead && t.kind === 'duck').length;
     hudProgress.textContent = `剩 ${alive + state.ducksLeftInWave} 鸟`;
+  } else if (state.mode === 'beachhead') {
+    hudProgressLabel.textContent = `滩头波次 W${state.wave}`;
+    hudProgress.textContent = '♥'.repeat(Math.max(0, state.lives));
+  } else if (state.mode === 'aircombat') {
+    hudProgressLabel.textContent = `空战波次 W${state.wave}`;
+    hudProgress.textContent = '♥'.repeat(Math.max(0, state.lives));
   } else {
     hudProgressLabel.textContent = '护盾生命';
     hudProgress.textContent = '♥'.repeat(Math.max(0, state.lives));
@@ -422,7 +428,34 @@ function fireRound() {
         }
         state.score += pts;
 
-        if (hitTarget.kind === 'bottle') {
+        const isVehicle =
+          hitTarget.kind === 'lcvp' ||
+          hitTarget.kind === 'apc' ||
+          hitTarget.kind === 'jet' ||
+          hitTarget.kind === 'heli' ||
+          hitTarget.kind === 'bomber' ||
+          hitTarget.kind === 'missile';
+
+        if (hitTarget.kind === 'explosive_barrel' && hitPoint) {
+          // Explosive red beach drum triggers massive secondary chain blast wiping nearby enemies!
+          playRocketExplosionSFX();
+          range3d.triggerAreaBlast(hitPoint, 8.6, (_pos, collateral) => {
+            let bonus = 0;
+            for (const ct of collateral) {
+              if (ct.dead || ct.knockingDown || ct === hitTarget) continue;
+              range3d.markTargetKilled(ct);
+              state.combo++;
+              bonus += ct.points;
+            }
+            if (bonus > 0) {
+              state.score += bonus;
+              spawnPopup(screenPt.x, screenPt.y - 46, `🔥 油桶殉爆连杀 +${bonus}!`, '#fde047', 25);
+            }
+          });
+        } else if (isVehicle && hitPoint) {
+          playRocketExplosionSFX();
+          range3d.triggerAreaBlast(hitPoint, hitTarget.kind === 'missile' ? 2.6 : 4.2);
+        } else if (hitTarget.kind === 'bottle') {
           playGlassShatterSFX();
         } else if (hitTarget.kind === 'bullseye') {
           playSteelPingSFX(isBullseye);
@@ -431,24 +464,34 @@ function fireRound() {
           if (crit) shell.sfx.clang();
         }
 
-        const tag = isHeadshot
-          ? `HEADSHOT! +${pts}`
-          : isBullseye
-            ? `BULLSEYE! +${pts}`
-            : hitTarget.kind === 'bottle'
-              ? `SHATTER! +${pts}`
-              : `+${pts}`;
+        const kindTags = {
+          lcvp: `⛵ 击沉登陆艇! +${pts}`,
+          apc: `🛡️ 摧毁装甲车! +${pts}`,
+          jet: `✈️ 击落战机! +${pts}`,
+          heli: `🚁 击落武直! +${pts}`,
+          bomber: `💥 击毁轰炸机! +${pts}`,
+          missile: `⚡ 拦截导弹! +${pts}`,
+          explosive_barrel: `🔥 引爆油桶! +${pts}`,
+        };
+        const tag = kindTags[hitTarget.kind]
+          || (isHeadshot
+            ? `HEADSHOT! +${pts}`
+            : isBullseye
+              ? `BULLSEYE! +${pts}`
+              : hitTarget.kind === 'bottle'
+                ? `SHATTER! +${pts}`
+                : `+${pts}`);
         spawnPopup(
           screenPt.x,
           screenPt.y - 22,
           tag,
-          crit ? '#fde047' : '#34f5a8',
-          crit ? 24 : 19
+          crit || isVehicle ? '#fde047' : '#34f5a8',
+          crit || isVehicle ? 24 : 19
         );
       } else {
-        // Armored enemy body hit!
+        // Armored enemy / aircraft body hit!
         playSteelPingSFX(false);
-        spawnPopup(screenPt.x, screenPt.y - 16, 'ARMOR HIT!', '#38e8ff', 16);
+        spawnPopup(screenPt.x, screenPt.y - 16, `HIT! (${hitTarget.hp})`, '#38e8ff', 15);
       }
     }
   } else {
@@ -462,7 +505,19 @@ function fireRound() {
 // ==================== GAME FLOW & TARGET SPAWNING ====================
 
 function spawnModeTarget() {
-  if (state.mode === 'arcade') {
+  if (state.mode === 'beachhead') {
+    const r = Math.random();
+    const barrels = range3d.targets.filter((t) => !t.dead && t.kind === 'explosive_barrel').length;
+    if (barrels < 2 && r < 0.14) range3d.spawnBeachBarrel();
+    else if (r < 0.42) range3d.spawnLandingCraft(state.wave);
+    else if (r < 0.62) range3d.spawnAmphibiousTank(state.wave);
+    else range3d.spawnBeachTrooper(null, null, state.wave);
+  } else if (state.mode === 'aircombat') {
+    const r = Math.random();
+    if (r < 0.56) range3d.spawnFighterJet(state.wave);
+    else if (r < 0.85) range3d.spawnGunshipHeli(state.wave);
+    else range3d.spawnBomber(state.wave);
+  } else if (state.mode === 'arcade') {
     const r = Math.random();
     if (r < 0.13) range3d.spawnHostage();
     else if (r < 0.36) range3d.spawnGlassBottle();
@@ -470,8 +525,6 @@ function spawnModeTarget() {
     else range3d.spawnSteelBullseye();
   } else if (state.mode === 'ducks') {
     range3d.spawnFlyingBird(state.wave);
-  } else if (state.mode === 'crisis') {
-    range3d.spawnCrisisEnemy(state.score);
   }
 }
 
@@ -490,10 +543,10 @@ function startGame() {
   state.wave = 1;
   state.ducksLeftInWave = 7;
   state.ducksEscaped = 0;
-  state.lives = 5;
+  state.lives = state.mode === 'beachhead' || state.mode === 'aircombat' ? 6 : 5;
   state.fireCooldown = 0;
   state.rocketCooldown = 0;
-  state.spawnTimer = 0.2;
+  state.spawnTimer = 0.4;
   state.popups = [];
   state.reticleBloom = 0;
   state.hitMarkerTimer = 0;
@@ -502,14 +555,24 @@ function startGame() {
   range3d.setWeapon(state.weapon);
   range3d.buildArena(state.mode);
 
-  // Immediately populate initial 3D range targets so action begins on frame 1!
-  if (state.mode === 'arcade') {
+  // Immediately populate initial 3D targets so action begins on frame 1!
+  if (state.mode === 'beachhead') {
+    range3d.spawnLandingCraft(1);
+    range3d.spawnLandingCraft(1);
+    range3d.spawnBeachTrooper(-9, -28, 1);
+    range3d.spawnBeachTrooper(8, -26, 1);
+    range3d.spawnBeachBarrel();
+    range3d.spawnBeachBarrel();
+    spawnPopup(W * 0.5, H * 0.30, '🏖️ 守住海岸碉堡！击沉登陆艇与抢滩部队！', '#fde047', 26);
+  } else if (state.mode === 'aircombat') {
+    range3d.spawnFighterJet(1);
+    range3d.spawnFighterJet(1);
+    range3d.spawnGunshipHeli(1);
+    spawnPopup(W * 0.5, H * 0.30, '✈️ 航母防空警报！击落敌机与来袭导弹！', '#fde047', 26);
+  } else if (state.mode === 'arcade') {
     range3d.spawnSteelBullseye();
     range3d.spawnGlassBottle();
     range3d.spawnGlassBottle();
-  } else if (state.mode === 'crisis') {
-    range3d.spawnCrisisEnemy(0);
-    range3d.spawnCrisisEnemy(0);
   }
 
   startOverlay.hidden = true;
@@ -531,20 +594,22 @@ function finishGame() {
 
   const acc = state.shotsFired ? Math.round((state.shotsHit / state.shotsFired) * 100) : 0;
   const rank =
-    state.score >= 9000
-      ? 'S · 传说重火力王牌'
-      : state.score >= 5200
-        ? 'A · 战区神枪手'
-        : state.score >= 2500
+    state.score >= 12000
+      ? 'S · 战区传奇王牌'
+      : state.score >= 6500
+        ? 'A · 铁血重机枪手'
+        : state.score >= 3000
           ? 'B · 战术突击手'
           : 'C · 新锐射手';
   endRank.textContent = rank;
   endTitle.textContent =
-    state.mode === 'ducks'
-      ? '5 波荒野狩猎完成！'
-      : state.mode === 'crisis'
-        ? '战术防线结算！'
-        : '60 秒实景机枪靶场结束！';
+    state.mode === 'beachhead'
+      ? `抢滩登陆战结束 · 坚守至第 ${state.wave} 波`
+      : state.mode === 'aircombat'
+        ? `苍穹防空战结束 · 击退 ${state.wave} 波空袭`
+        : state.mode === 'ducks'
+          ? '5 波荒野狩猎完成！'
+          : '60 秒实景机枪靶场结束！';
   endSummary.textContent = `总得分 ${state.score} 分 · 命中率 ${acc}% · 最高连击 ${state.maxCombo}`;
   endStats.innerHTML = `
     <div class="lg-end-stat"><span>命中 / 扫射弹数</span><strong>${state.shotsHit} / ${state.shotsFired}</strong></div>
@@ -557,11 +622,11 @@ function finishGame() {
 // ==================== VOICESTICK SHELL & 6-AXIS AIMING ====================
 
 const shell = new VoiceStickGameShell({
-  title: '3D 体感机枪靶场',
-  subtitle: '3D FULL-AUTO RANGE',
+  title: '3D 开放战区体感机枪',
+  subtitle: 'BEACHHEAD & SKY DOGFIGHT 3D',
   roles: ['racket'],
   accent: '#fb923c',
-  controlsHint: '按住正面语音键：机枪无限连发 · 短按侧键：发射3D高爆火箭弹 · Q/1/2 换枪 · 双击侧键：快捷菜单(含回中)',
+  controlsHint: '按住正面语音键：机枪无限连发 · 短按侧键：发射近炸高爆火箭弹 · Q/1/2 换枪 · 双击侧键快捷菜单',
   onSample: (sample, role, tracker) => {
     if (state.phase !== 'playing') return;
     state.imuActive = true;
@@ -826,7 +891,26 @@ function loop(now) {
       fireRound();
     }
 
-    if (state.mode === 'arcade') {
+    if (state.mode === 'beachhead' || state.mode === 'aircombat') {
+      const nextWave = 1 + Math.floor(state.score / 2600);
+      if (nextWave > state.wave) {
+        state.wave = nextWave;
+        shell.sfx.fanfare();
+        spawnPopup(
+          W * 0.5,
+          H * 0.30,
+          state.mode === 'beachhead' ? `🔥 第 ${state.wave} 波大军抢滩！` : `✈️ 第 ${state.wave} 波空袭编队来袭！`,
+          '#fde047',
+          28
+        );
+      }
+      state.spawnTimer -= dt;
+      const cap = state.mode === 'beachhead' ? 9 : 7;
+      if (state.spawnTimer <= 0 && range3d.targets.length < cap) {
+        spawnModeTarget();
+        state.spawnTimer = Math.max(0.75, 1.85 - state.wave * 0.14);
+      }
+    } else if (state.mode === 'arcade') {
       state.timeLeft -= dt;
       if (state.timeLeft <= 0) {
         state.timeLeft = 0;
@@ -855,12 +939,6 @@ function loop(now) {
           shell.sfx.fanfare();
         }
       }
-    } else if (state.mode === 'crisis') {
-      state.spawnTimer -= dt;
-      if (state.spawnTimer <= 0 && range3d.targets.length < 5) {
-        spawnModeTarget();
-        state.spawnTimer = Math.max(0.6, 1.35 - state.score / 9500);
-      }
     }
 
     updateHUD();
@@ -881,15 +959,36 @@ function loop(now) {
     onDuckEscaped: () => {
       state.ducksEscaped++;
     },
+    onBoatLanded: (boatPos) => {
+      if (state.phase !== 'playing') return;
+      const sp = range3d.projectToScreen(boatPos.clone().setY(2.4), W, H);
+      spawnPopup(sp.x, Math.max(90, sp.y - 20), '⚠️ 登陆艇靠岸！敌军冲滩！', '#fb923c', 22);
+      shell.sfx.tone({ freq: 240, endFreq: 160, duration: 0.25, type: 'sawtooth', gain: 0.14 });
+      for (let i = 0; i < 2; i++) {
+        range3d.spawnBeachTrooper(boatPos.x + (i === 0 ? -1.8 : 1.8), boatPos.z + 4.2, state.wave);
+      }
+    },
+    onEnemyMissile: (originPos) => {
+      if (state.phase !== 'playing') return;
+      const activeMissiles = range3d.targets.filter((t) => !t.dead && t.kind === 'missile').length;
+      if (activeMissiles >= 3) return;
+      range3d.spawnIncomingMissile(originPos);
+      // Crisp cockpit missile-lock warning beep!
+      shell.sfx.tone({ freq: 1180, endFreq: 1480, duration: 0.09, type: 'square', gain: 0.09 });
+      shell.sfx.tone({ freq: 1180, endFreq: 1480, duration: 0.09, type: 'square', gain: 0.09, delay: 0.13 });
+      const sp = range3d.projectToScreen(originPos, W, H);
+      spawnPopup(Math.max(120, Math.min(W - 120, sp.x)), Math.max(90, sp.y - 18), '🚨 导弹来袭！快拦截！', '#ff3b30', 21);
+    },
     onBotAttack: (bot) => {
       if (state.phase !== 'playing') return;
       state.lives--;
       state.combo = 0;
       state.damageFlash = 0.85;
-      range3d.camShake = 0.04;
+      range3d.camShake = 0.06;
       shell.sfx.boom();
       const sp = range3d.projectToScreen(bot.root.position.clone().setY(1.6), W, H);
-      spawnPopup(sp.x, sp.y - 20, '遭到射击! -1 ♥', '#f87171', 23);
+      const hitMsg = bot.kind === 'missile' ? '💥 导弹命中阵地! -1 ♥' : '遭到火力打击! -1 ♥';
+      spawnPopup(Math.max(140, Math.min(W - 140, sp.x)), Math.max(110, sp.y - 20), hitMsg, '#f87171', 23);
       if (state.lives <= 0) finishGame();
       updateHUD();
     },

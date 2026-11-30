@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>体感剑道对决 · VoiceStick</title>
+  <title>体感剑道对决 3D · VoiceStick</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="sw-hud-canvas"></canvas>
+    <div id="sword-loading" class="sw-loading-pill">⚔️ 正在载入 3D 骑士与中世纪剑道擂台…</div>
   </div>
 
   <!-- Top Duel HUD -->
@@ -43,10 +53,10 @@
   <div class="vs-overlay" id="overlay-start">
     <div class="vs-card sw-card">
       <div class="sw-emblem">⚔️🔥</div>
-      <h1>体感剑道对决</h1>
+      <h1>体感剑道对决 3D</h1>
       <p>
-        实时同步剑身角度，践行<strong>垂直格挡法则</strong>：<strong>横剑挡竖劈、竖剑挡横斩、左斜挡右斜</strong>！<br />
-        按住 <strong>语音键</strong> 举剑格挡弹反触发硬直破绽，挥剑将对手击落云端擂台或清零 5 颗红心（三局两胜）！
+        实时同步 3D 钢剑角度，践行<strong>垂直格挡法则</strong>：<strong>横剑挡竖劈、竖剑挡横斩、左斜挡右斜</strong>！<br />
+        按住 <strong>语音键</strong> 举剑格挡弹反触发硬直破绽，挥剑将骑士对手击落火炬擂台或清零 5 颗红心（三局两胜）！
       </p>
 
       <div class="vs-pill-group" id="mode-selector">

@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>体感冰壶大师 · VoiceStick</title>
+  <title>3D 体感冰壶大师 · VoiceStick PBR</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="curl-hud-canvas"></canvas>
+    <div id="curling-loading" class="curl-loading-pill">🥌 正在载入 3D 冬奥冰壶馆与冰面材质…</div>
   </div>
 
   <!-- Left Scoreboard HUD -->
@@ -59,7 +69,7 @@
   <!-- Start Overlay -->
   <div class="vs-overlay" id="start-overlay">
     <div class="vs-card">
-      <div class="curl-kicker">VOICESTICK 6-AXIS ICE CURLING</div>
+      <div class="curl-kicker">VOICESTICK 6-AXIS ICE CURLING · 3D OLYMPIC ARENA</div>
       <h1>🥌 体感冰壶大师</h1>
       <p>
         4 局经典冰壶对决（每局双方各 4 壶）！真实物理碰撞、弧线旋壶与<strong>高频摇晃擦冰减阻</strong>，

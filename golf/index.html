@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>海滨体感高尔夫 · VoiceStick</title>
+  <title>3D 海滨体感高尔夫 · Coastal Golf 3D PBR</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="gf-hud-canvas"></canvas>
+    <div id="golf-loading" class="gf-loading-pill">⛳ 正在载入 3D 海滨球场植被与 PBR 材质…</div>
   </div>
 
   <!-- Top-Left Hole Info -->
@@ -82,10 +92,10 @@
   <!-- Start Overlay -->
   <div class="vs-overlay" id="overlay-start">
     <div class="vs-card gf-card">
-      <div class="gf-emblem">⛳🏝️</div>
-      <h1>海滨体感高尔夫</h1>
+      <div class="gf-kicker">3D COASTAL LINKS · PBR GOLF TOUR</div>
+      <h1>3D 海滨体感高尔夫</h1>
       <p>
-        挑战 <strong>9 洞手工雕琢海滨球场</strong>（Par 3 / 4 / 5），直面海风、沙坑、果岭坡度与水障！<br />
+        挑战 <strong>9 洞手工雕琢 3D 海滨林克斯球场</strong>（Par 3 / 4 / 5），迎战海风、下沉沙坑、果岭坡度与跨海浮岛！<br />
         平稳摆臂精准推杆，全挥杆角速度决定距离，击球瞬间手腕 Roll 搓出 <strong>左曲 Draw / 右曲 Fade</strong>！
       </p>
       <div class="gf-tips-grid">
@@ -95,10 +105,10 @@
         </div>
         <div class="gf-tip">
           <strong>键盘 / 鼠标</strong>
-          <span>A/D 或方向键瞄准 · C 换杆 · Q/E 调曲球<br />按住并松开 Space 蓄力挥杆</span>
+          <span>A/D 或方向键(或点击小地图)瞄准 · C 换杆 · Q/E 曲球<br />按住并松开 Space 或鼠标蓄力挥杆 · V 切换航拍视角</span>
         </div>
       </div>
-      <button class="vs-primary-btn gf-start-btn" id="btn-start" type="button">⛳ 开启 9 洞巡回赛</button>
+      <button class="vs-primary-btn gf-start-btn" id="btn-start" type="button">⛳ 开启 3D 9 洞巡回赛</button>
     </div>
   </div>
 

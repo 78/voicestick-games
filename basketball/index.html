@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>体感定点投篮 · VoiceStick</title>
+  <title>3D 体感定点投篮 · VoiceStick PBR</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="hoop-hud-canvas"></canvas>
+    <div id="basketball-loading" class="hoop-loading-pill">🏀 正在载入 3D 球馆与高清材质…</div>
   </div>
 
   <!-- Top Arcade Scoreboard -->
@@ -45,7 +55,7 @@
   <!-- Start / End Overlay -->
   <div class="vs-overlay" id="start-overlay">
     <div class="vs-card">
-      <div class="hoop-kicker">VOICESTICK ARCADE HOOPS 60S</div>
+      <div class="hoop-kicker">VOICESTICK ARCADE HOOPS 60S · 3D PBR ARENA</div>
       <h1 id="overlay-title">🏀 体感定点投篮</h1>
       <p id="overlay-desc">
         60 秒街机 5 点位投篮大赛！每个点位 5 球（第 5 球为 <strong>2x 彩球 Money Ball</strong>），

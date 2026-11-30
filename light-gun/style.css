@@ -193,7 +193,19 @@
 }
 
 .lg-card {
-  width: min(630px, 94vw);
+  width: min(720px, 95vw);
+}
+
+.lg-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lg-mode-grid .vs-chip {
+  text-align: left;
+  padding: 9px 12px;
+  line-height: 1.35;
 }
 
 .lg-kicker {

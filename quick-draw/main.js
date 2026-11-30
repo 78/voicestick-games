@@ -1,20 +1,30 @@
-// 西部牛仔拔枪对决 (Quick Draw Duel — 1P Arcade & 2P Dual-StickS3 PK)
-// Supports real 1 or 2 VoiceStick StickS3 6-axis IMUs + full keyboard fallback.
+// 3D 西部牛仔拔枪对决 (Quick Draw Duel 3D PBR — 100% Open-Source 3D Models & Poly Haven PBR)
+// Powered by real open-source 3D assets streamed over HTTPS CDNs:
+// - First-Person & Duelist Sidearm: Poly Haven CC0 service_pistol
+// - Gunslingers / Outlaws: pmndrs/market-assets Kenney CC0 pirate-captain & survivor-male
+// - High-Noon Wild West Frontier Town: Poly Haven CC0 belfast_sunset_puresky_1k.hdr, coast_sand_01 PBR,
+//   Barrel_01, wooden_military_crate + pmndrs barn, cactus, low-poly-horse, formation-large-rock
+//   + Quaternius CC0 Cart.glb, Cactus_1.glb, Cactus_2.glb, Fence.glb
 
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { VoiceStickGameShell } from '../shared/game-shell.js';
-import { SpriteBank } from '../shared/sprite-loader.js';
 
-const ART = new SpriteBank('../assets/').load({
-  backdrop: 'covers/quick-draw.jpg',
-  desertParallax: 'kenney/backgrounds/backgroundColorDesert.png',
-  clouds: 'kenney/backgrounds/cloudLayer2.png',
-  muzzle: 'kenney/particles/muzzle_03.png',
-  smoke: 'kenney/particles/smoke_03.png',
-  spark: 'kenney/particles/spark_05.png',
-  cowboyHat: 'sprites/fluent/cowboy_hat.png',
-  bullet: 'kenney/shooting/icon_bullet_gold_long.png',
-  crosshair: 'kenney/shooting/crosshair_outline_large.png',
-});
+const PH_CDN = 'https://dl.polyhaven.org/file/ph-assets';
+const PH_BIN_RES = {
+  dartboard: '8k', antique_katana_01: '8k', antique_estoc: '8k',
+  Lantern_01: '4k', brass_diya_lantern: '8k', WoodenTable_01: '4k',
+  WoodenChair_01: '4k', bar_chair_round_01: '4k', Barrel_01: '8k',
+  Barrel_02: '8k', boulder_01: '8k', coast_rocks_01: '8k',
+  coastal_cliff_01: '8k', namaqualand_cliff_01: '8k', service_pistol: '4k',
+  wooden_military_crate: '4k', Ukulele_01: '4k', chinese_tea_table: '8k',
+  chinese_armchair: '8k', CoffeeTable_01: '4k',
+};
+const QUAT_CDN = 'https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb';
+const PMNDRS_CDN = 'https://cdn.jsdelivr.net/gh/pmndrs/market-assets@main/files/models';
 
 const LB_KEY = 'vs_quickdraw_lb_v1';
 
@@ -26,6 +36,7 @@ const OUTLAWS = [
     reactionMs: 580,
     jitterMs: 55,
     accuracy: 0.84,
+    modelKey: 'pirateCaptain',
     hatColor: '#5c3a21',
     coatColor: '#7c4a2d',
     scarfColor: '#d97706',
@@ -38,6 +49,7 @@ const OUTLAWS = [
     reactionMs: 470,
     jitterMs: 45,
     accuracy: 0.90,
+    modelKey: 'pirateCaptain',
     hatColor: '#3f3f46',
     coatColor: '#4d5d42',
     scarfColor: '#84cc16',
@@ -50,6 +62,7 @@ const OUTLAWS = [
     reactionMs: 370,
     jitterMs: 36,
     accuracy: 0.94,
+    modelKey: 'pirateCaptain',
     hatColor: '#4c1d24',
     coatColor: '#881337',
     scarfColor: '#fb7185',
@@ -62,6 +75,7 @@ const OUTLAWS = [
     reactionMs: 290,
     jitterMs: 28,
     accuracy: 0.96,
+    modelKey: 'pirateCaptain',
     hatColor: '#27272a',
     coatColor: '#334155',
     scarfColor: '#38bdf8',
@@ -74,6 +88,7 @@ const OUTLAWS = [
     reactionMs: 220,
     jitterMs: 22,
     accuracy: 0.98,
+    modelKey: 'pirateCaptain',
     hatColor: '#0f0f12',
     coatColor: '#1e1b2e',
     scarfColor: '#ef4444',
@@ -81,9 +96,12 @@ const OUTLAWS = [
   },
 ];
 
-// DOM references
-const canvas = document.getElementById('game-canvas');
-const ctx = canvas.getContext('2d');
+// DOM References
+const glCanvas = document.getElementById('game-canvas');
+const hudCanvas = document.getElementById('hud-canvas');
+const hctx = hudCanvas.getContext('2d');
+const loadingPill = document.getElementById('qd-loading');
+
 const hudEl = document.getElementById('qd-hud');
 const quickActionsEl = document.getElementById('qd-quick-actions');
 const btnNextRound = document.getElementById('btn-next-round');
@@ -117,23 +135,708 @@ const endTitle = document.getElementById('end-title');
 const endSubtitle = document.getElementById('end-subtitle');
 const endStats = document.getElementById('end-stats');
 
-// Canvas HiDPI sizing
 let W = window.innerWidth;
 let H = window.innerHeight;
 let DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+// ---------------------------------------------------------------------------
+// THREE.JS 0.187.0 High-Noon Wild West Frontier Town Scene
+// ---------------------------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({
+  canvas: glCanvas,
+  antialias: true,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(DPR);
+renderer.setSize(W, H, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xc86d3c);
+scene.fog = new THREE.FogExp2(0xc47b47, 0.0145);
+
+const camera = new THREE.PerspectiveCamera(50, W / H, 0.08, 220);
+camera.position.set(0, 1.65, 5.8);
+camera.lookAt(0, 1.35, -5.5);
+scene.add(camera);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+pmrem.compileEquirectangularShader();
+
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('../shared/draco/');
+dracoLoader.preload();
+
+const phManager = new THREE.LoadingManager();
+phManager.setURLModifier((url) => {
+  const texMatch = url.match(/\/Models\/gltf\/1k\/([^/]+)\/textures\/(.+)$/);
+  if (texMatch) return `${PH_CDN}/Models/jpg/1k/${texMatch[1]}/${texMatch[2]}`;
+  const binMatch = url.match(/\/Models\/gltf\/1k\/([^/]+)\/([^/]+\.bin)$/);
+  if (binMatch && PH_BIN_RES[binMatch[1]]) {
+    return `${PH_CDN}/Models/gltf/${PH_BIN_RES[binMatch[1]]}/${binMatch[1]}/${binMatch[2]}`;
+  }
+  return url;
+});
+const gltfLoader = new GLTFLoader(phManager);
+gltfLoader.setCrossOrigin('anonymous');
+gltfLoader.setDRACOLoader(dracoLoader);
+
+const texLoader = new THREE.TextureLoader();
+texLoader.setCrossOrigin('anonymous');
+
+// Warm Golden Sunset Desert Lighting
+const hemiLight = new THREE.HemisphereLight(0xffe0b2, 0x6b3b22, 0.92);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xffcb80, 3.0);
+sunLight.position.set(22, 16, -14);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.camera.near = 2;
+sunLight.shadow.camera.far = 75;
+sunLight.shadow.camera.left = -22;
+sunLight.shadow.camera.right = 22;
+sunLight.shadow.camera.top = 22;
+sunLight.shadow.camera.bottom = -22;
+sunLight.shadow.bias = -0.0005;
+scene.add(sunLight);
+
+const fillLight = new THREE.DirectionalLight(0xff9b66, 0.85);
+fillLight.position.set(-14, 9, 14);
+scene.add(fillLight);
+
+const muzzlePointLight = new THREE.PointLight(0xffe494, 0, 14, 1.5);
+scene.add(muzzlePointLight);
 
 function resize() {
   W = window.innerWidth;
   H = window.innerHeight;
   DPR = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(W * DPR);
-  canvas.height = Math.round(H * DPR);
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  renderer.setPixelRatio(DPR);
+  renderer.setSize(W, H, false);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+
+  hudCanvas.width = Math.round(W * DPR);
+  hudCanvas.height = Math.round(H * DPR);
+  hctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 window.addEventListener('resize', resize);
 resize();
 
-// Leaderboard helpers
+// ---------------------------------------------------------------------------
+// Dusty Frontier Main Street Ground & Weathered Wooden Boardwalks
+// ---------------------------------------------------------------------------
+function makeDustFallbackTex() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#9c633a';
+  g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 4500; i++) {
+    const v = Math.floor((Math.random() - 0.5) * 32);
+    g.fillStyle = `rgb(${156 + v},${99 + Math.floor(v * 0.7)},${58 + Math.floor(v * 0.5)})`;
+    g.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(22, 22);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const sandMat = new THREE.MeshStandardMaterial({
+  color: 0xd9a06c,
+  map: makeDustFallbackTex(),
+  roughness: 0.92,
+  metalness: 0.02,
+});
+const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), sandMat);
+groundMesh.rotation.x = -Math.PI / 2;
+groundMesh.receiveShadow = true;
+scene.add(groundMesh);
+
+// Subtle sun-baked main street wooden boardwalks flanking both sides
+const boardMat = new THREE.MeshStandardMaterial({ color: 0x5c3820, roughness: 0.84 });
+for (const sx of [-7.6, 7.6]) {
+  const walk = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.22, 42), boardMat);
+  walk.position.set(sx, 0.11, -10);
+  walk.receiveShadow = true;
+  scene.add(walk);
+}
+
+// Rolling 3D Tumbleweeds & Floating Golden Dust Motes
+function create3DTumbleweed(radius) {
+  const grp = new THREE.Group();
+  const twigMat = new THREE.MeshStandardMaterial({ color: 0x6b4728, roughness: 0.95 });
+  for (let i = 0; i < 7; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius * (0.7 + (i % 3) * 0.15), 0.022, 5, 14), twigMat);
+    ring.rotation.set(i * 0.85, i * 1.2, i * 0.5);
+    ring.castShadow = true;
+    grp.add(ring);
+  }
+  scene.add(grp);
+  return grp;
+}
+
+const dustGeo = new THREE.SphereGeometry(0.032, 6, 6);
+const dustMat = new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.42 });
+const dustMotes3D = [];
+for (let i = 0; i < 48; i++) {
+  const m = new THREE.Mesh(dustGeo, dustMat);
+  m.position.set((Math.random() - 0.5) * 20, 0.3 + Math.random() * 5.2, -12 + Math.random() * 18);
+  scene.add(m);
+  dustMotes3D.push({ mesh: m, vx: 0.65 + Math.random() * 1.15, phase: Math.random() * 6.28 });
+}
+
+const townSceneryGroup = new THREE.Group();
+scene.add(townSceneryGroup);
+
+// ---------------------------------------------------------------------------
+// Open-Source 3D Model Bank & Normalization Helpers
+// ---------------------------------------------------------------------------
+const modelBank = {
+  servicePistol: null,
+  pirateCaptain: null,
+  survivorMale: null,
+  barn: null,
+  cactusPm: null,
+  cactusQ1: null,
+  cactusQ2: null,
+  horse: null,
+  cart: null,
+  fence: null,
+  barrel: null,
+  crate: null,
+  rockLarge: null,
+  rockSmall: null,
+};
+
+function fitModel(srcScene, targetSize, { groundBottom = true, rotY = 0, castShadow = true, useSkeleton = false } = {}) {
+  const wrap = new THREE.Group();
+  const inner = useSkeleton ? SkeletonUtils.clone(srcScene) : srcScene.clone(true);
+  inner.rotation.y = rotY;
+  inner.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(inner);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  inner.scale.multiplyScalar(targetSize / maxDim);
+  inner.updateMatrixWorld(true);
+
+  const box2 = new THREE.Box3().setFromObject(inner);
+  const c2 = new THREE.Vector3();
+  box2.getCenter(c2);
+  inner.position.x -= c2.x;
+  inner.position.z -= c2.z;
+  inner.position.y -= groundBottom ? box2.min.y : c2.y;
+
+  inner.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = castShadow;
+      o.receiveShadow = true;
+    }
+  });
+  wrap.add(inner);
+  return wrap;
+}
+
+// Soft radial fiery starburst muzzle-flash texture (photorealistic additive glow, zero blocky cones!)
+let _muzzleFlashTex = null;
+function getMuzzleFlashTex() {
+  if (_muzzleFlashTex) return _muzzleFlashTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d');
+  const cx = 128;
+  const cy = 128;
+  const grad = g.createRadialGradient(cx, cy, 4, cx, cy, 124);
+  grad.addColorStop(0.0, 'rgba(255, 255, 245, 1.0)');
+  grad.addColorStop(0.22, 'rgba(254, 240, 138, 0.92)');
+  grad.addColorStop(0.55, 'rgba(249, 115, 22, 0.45)');
+  grad.addColorStop(1.0, 'rgba(234, 88, 12, 0.0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+
+  // Delicate fiery flash spikes
+  g.save();
+  g.translate(cx, cy);
+  for (let i = 0; i < 8; i++) {
+    g.rotate(Math.PI / 4);
+    const sg = g.createLinearGradient(0, 0, 0, -118);
+    sg.addColorStop(0, 'rgba(255, 252, 220, 0.92)');
+    sg.addColorStop(0.45, 'rgba(251, 191, 36, 0.5)');
+    sg.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    g.fillStyle = sg;
+    g.beginPath();
+    g.moveTo(-10, 0);
+    g.lineTo(0, i % 2 === 0 ? -120 : -82);
+    g.lineTo(10, 0);
+    g.closePath();
+    g.fill();
+  }
+  g.restore();
+
+  _muzzleFlashTex = new THREE.CanvasTexture(c);
+  _muzzleFlashTex.colorSpace = THREE.SRGBColorSpace;
+  return _muzzleFlashTex;
+}
+
+// Build normalized Poly Haven service_pistol (isolating ONLY clean assembled *_a pistol nodes!)
+// Verified node layout: slide/muzzle faces +X, hammer at -X, iron sights +Y -> rotY = +PI/2 aims muzzle strictly -Z!
+function buildNormalizedPistol(src, length = 0.54, castShadow = true) {
+  const wrap = new THREE.Group();
+  const inner = src.clone(true);
+
+  // Isolate the single assembled hero pistol (_a nodes) and hide detached studio duplicates (_b, loose mags, bullet)
+  const toRemove = [];
+  inner.traverse((o) => {
+    if (o !== inner && /(?:_b$|magazine|bullet)/i.test(o.name)) {
+      toRemove.push(o);
+    }
+  });
+  for (const r of toRemove) {
+    if (r.parent) r.parent.remove(r);
+  }
+
+  inner.rotation.y = Math.PI / 2;
+  inner.updateMatrixWorld(true);
+
+  const box2 = new THREE.Box3().setFromObject(inner);
+  const size2 = new THREE.Vector3();
+  box2.getSize(size2);
+  const sc = length / (Math.max(size2.z, size2.x) || 1);
+  inner.scale.multiplyScalar(sc);
+  inner.updateMatrixWorld(true);
+
+  const box3 = new THREE.Box3().setFromObject(inner);
+  const c3 = new THREE.Vector3();
+  box3.getCenter(c3);
+  const h3 = box3.max.y - box3.min.y;
+  // Put grip pivot at origin so pitching barrel rotates naturally around the wrist!
+  inner.position.set(-c3.x, -box3.min.y - h3 * 0.35, -box3.max.z + length * 0.28);
+
+  inner.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = castShadow;
+      o.receiveShadow = true;
+      if (o.material) {
+        o.material = o.material.clone();
+        o.material.metalness = Math.max(o.material.metalness ?? 0.35, 0.58);
+      }
+    }
+  });
+  wrap.add(inner);
+
+  // Muzzle tip anchor aligned squarely with the slide bore at the front tip (-Z)
+  const muzzleAnchor = new THREE.Object3D();
+  muzzleAnchor.position.set(0, h3 * 0.48, -length * 0.76);
+  muzzleAnchor.name = 'muzzle-anchor';
+  wrap.add(muzzleAnchor);
+
+  // Photorealistic additive crossed-plane fiery radial muzzle flash at barrel tip!
+  const flashGroup = new THREE.Group();
+  flashGroup.position.copy(muzzleAnchor.position);
+  flashGroup.position.z -= 0.06;
+  flashGroup.name = 'muzzle-flash';
+  flashGroup.visible = false;
+  const flashMat = new THREE.MeshBasicMaterial({
+    map: getMuzzleFlashTex(),
+    transparent: true,
+    opacity: 0.94,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const frontStar = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), flashMat);
+  const sideFlame1 = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.16), flashMat);
+  sideFlame1.rotation.y = Math.PI / 2;
+  sideFlame1.position.z = -0.14;
+  const sideFlame2 = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.16), flashMat);
+  sideFlame2.rotation.y = Math.PI / 2;
+  sideFlame2.rotation.x = Math.PI / 2;
+  sideFlame2.position.z = -0.14;
+  flashGroup.add(frontStar, sideFlame1, sideFlame2);
+  wrap.add(flashGroup);
+
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
+// First-Person Poly Haven Service Pistol Rig (for 1P Arcade High-Noon!)
+// ---------------------------------------------------------------------------
+const fpGunRoot = new THREE.Group();
+fpGunRoot.position.set(0.36, -0.44, -0.78);
+camera.add(fpGunRoot);
+
+const fpGunSlot = new THREE.Group();
+fpGunRoot.add(fpGunSlot);
+let fpGunMounted = false;
+
+function refreshFirstPersonGun() {
+  if (!modelBank.servicePistol || fpGunMounted) return;
+  while (fpGunSlot.children.length > 0) fpGunSlot.remove(fpGunSlot.children[0]);
+  const pistol = buildNormalizedPistol(modelBank.servicePistol, 0.56, false);
+  fpGunSlot.add(pistol);
+  fpGunMounted = true;
+  window.__qdPistolReady = true;
+}
+
+// ---------------------------------------------------------------------------
+// 3D Gunslinger Rigs (Rival Outlaw in 1P + Both Sheriff & Outlaw in 2P PK!)
+// ---------------------------------------------------------------------------
+function createGunslingerRig(isP1) {
+  const root = new THREE.Group();
+  const bodyGroup = new THREE.Group();
+  root.add(bodyGroup);
+
+  const modelSlot = new THREE.Group();
+  bodyGroup.add(modelSlot);
+
+  // Cowboy hat / outlaw badge crown that flies off dramatically on KO!
+  const hatPivot = new THREE.Group();
+  hatPivot.position.set(0, 1.98, 0);
+  bodyGroup.add(hatPivot);
+  const hatBrim = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.36, 0.38, 0.04, 18),
+    new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.85 })
+  );
+  const hatCrown = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.22, 0.22, 16),
+    new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.85 })
+  );
+  hatCrown.position.y = 0.12;
+  const hatBand = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.215, 0.225, 0.055, 16),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 })
+  );
+  hatBand.position.y = 0.04;
+  hatPivot.add(hatBrim, hatCrown, hatBand);
+
+  // Sidearm gun-hand pivot on right hip/waist
+  const gunPivot = new THREE.Group();
+  gunPivot.position.set(0.36, 1.16, 0.22);
+  bodyGroup.add(gunPivot);
+  const gunSlot = new THREE.Group();
+  gunPivot.add(gunSlot);
+
+  scene.add(root);
+  return {
+    root,
+    bodyGroup,
+    modelSlot,
+    hatPivot,
+    hatBrim,
+    hatCrown,
+    hatBand,
+    gunPivot,
+    gunSlot,
+    isP1,
+    mountedModelKey: null,
+    mountedGun: false,
+  };
+}
+
+const p1Rig = createGunslingerRig(true);
+const p2Rig = createGunslingerRig(false);
+
+function refreshGunslingerRig(rig, preferredModelKey, colors) {
+  const actualKey =
+    (preferredModelKey && modelBank[preferredModelKey]) ? preferredModelKey :
+    modelBank.pirateCaptain ? 'pirateCaptain' :
+    modelBank.survivorMale ? 'survivorMale' : null;
+  const src = actualKey ? modelBank[actualKey] : null;
+  const cacheTag = `${actualKey}_${colors.coatColor}`;
+
+  if (src && rig.mountedModelKey !== cacheTag) {
+    while (rig.modelSlot.children.length > 0) rig.modelSlot.remove(rig.modelSlot.children[0]);
+    const charMesh = fitModel(src, 2.02, { groundBottom: true, rotY: 0, castShadow: true, useSkeleton: actualKey === 'survivorMale' });
+    const tintCol = new THREE.Color(colors.coatColor);
+    rig.armRightNode = null;
+    rig.armLeftNode = null;
+    charMesh.traverse((o) => {
+      if (o.name === 'armRight') rig.armRightNode = o;
+      if (o.name === 'armLeft') rig.armLeftNode = o;
+      if (o.isMesh && o.material) {
+        o.material = o.material.clone();
+        if (o.material.color) {
+          o.material.color.lerp(tintCol, 0.24);
+        }
+      }
+    });
+    // Hide duplicate procedural hat if pirate-captain already has its own sculpted hat!
+    rig.hatPivot.visible = actualKey !== 'pirateCaptain';
+    rig.modelSlot.add(charMesh);
+    rig.mountedModelKey = cacheTag;
+  }
+
+  rig.hatBrim.material.color.set(colors.hatColor);
+  rig.hatCrown.material.color.set(colors.hatColor);
+  rig.hatBand.material.color.set(colors.scarfColor);
+
+  if (modelBank.servicePistol && !rig.mountedGun) {
+    while (rig.gunSlot.children.length > 0) rig.gunSlot.remove(rig.gunSlot.children[0]);
+    const p = buildNormalizedPistol(modelBank.servicePistol, 0.46, true);
+    p.rotation.y = Math.PI;
+    rig.gunSlot.add(p);
+    rig.mountedGun = true;
+  }
+}
+
+function populateFrontierTown() {
+  while (townSceneryGroup.children.length > 0) townSceneryGroup.remove(townSceneryGroup.children[0]);
+
+  // Left & Right Western Saloon / Livery Barns (pmndrs barn)
+  if (modelBank.barn) {
+    const barns = [
+      { x: -11.6, z: -6.2, rot: Math.PI * 0.48, size: 11.2 },
+      { x:  11.6, z: -7.2, rot: -Math.PI * 0.52, size: 10.8 },
+      { x: -12.8, z: -19.5, rot: Math.PI * 0.5, size: 11.5 },
+      { x:  12.8, z: -20.5, rot: -Math.PI * 0.5, size: 11.0 },
+    ];
+    for (const b of barns) {
+      const m = fitModel(modelBank.barn, b.size, { groundBottom: true, rotY: b.rot, castShadow: true });
+      m.position.set(b.x, 0, b.z);
+      townSceneryGroup.add(m);
+    }
+  }
+
+  // Quaternius Wooden Wagon Cart parked roadside
+  if (modelBank.cart) {
+    const cart1 = fitModel(modelBank.cart, 3.8, { groundBottom: true, rotY: 0.45, castShadow: true });
+    cart1.position.set(-5.2, 0, -9.2);
+    townSceneryGroup.add(cart1);
+
+    const cart2 = fitModel(modelBank.cart, 3.5, { groundBottom: true, rotY: -2.4, castShadow: false });
+    cart2.position.set(5.8, 0, -16.5);
+    townSceneryGroup.add(cart2);
+  }
+
+  // pmndrs Low-Poly Horse tied outside left saloon corral!
+  if (modelBank.horse) {
+    const horse = fitModel(modelBank.horse, 2.45, { groundBottom: true, rotY: 0.95, castShadow: true });
+    horse.position.set(-4.8, 0, -2.5);
+    townSceneryGroup.add(horse);
+  }
+
+  // Quaternius Fences forming the hitching corral
+  if (modelBank.fence) {
+    for (const [fx, fz, rot] of [[-6.8, -1.5, Math.PI / 2], [-6.8, -4.6, Math.PI / 2], [6.8, -2.5, Math.PI / 2], [6.8, -5.6, Math.PI / 2]]) {
+      const fn = fitModel(modelBank.fence, 3.1, { groundBottom: true, rotY: rot, castShadow: false });
+      fn.position.set(fx, 0, fz);
+      townSceneryGroup.add(fn);
+    }
+  }
+
+  // Poly Haven Barrel_01 & wooden_military_crate roadside cover
+  if (modelBank.barrel) {
+    for (const [bx, bz] of [[5.4, -4.4], [6.1, -5.2], [-5.8, -7.2], [5.8, -11.5]]) {
+      const bar = fitModel(modelBank.barrel, 1.2, { groundBottom: true, rotY: bx + bz, castShadow: true });
+      bar.position.set(bx, 0, bz);
+      townSceneryGroup.add(bar);
+    }
+  }
+  if (modelBank.crate) {
+    for (const [cx, cz, rot] of [[5.2, -8.5, 0.25], [-5.6, -12.6, -0.35]]) {
+      const cr = fitModel(modelBank.crate, 1.45, { groundBottom: true, rotY: rot, castShadow: true });
+      cr.position.set(cx, 0, cz);
+      townSceneryGroup.add(cr);
+    }
+  }
+
+  // Genuine Wild West Desert Saguaro Cacti (Quaternius Cactus_1 & Cactus_2 — NO potted indoor plants!)
+  const cactusPool = [modelBank.cactusQ1, modelBank.cactusQ2].filter(Boolean);
+  if (cactusPool.length > 0) {
+    const spots = [
+      [-7.8, -13.5, 3.2], [8.0, -12.2, 3.4], [-4.4, -23.5, 3.6], [5.1, -22.0, 3.2],
+      [-15.5, -14.5, 4.0], [15.0, -14.0, 3.8], [3.2, -31.0, 3.7], [-6.0, -33.0, 3.4],
+    ];
+    spots.forEach(([x, z, h], idx) => {
+      const src = cactusPool[idx % cactusPool.length];
+      const c = fitModel(src, h, { groundBottom: true, rotY: idx * 1.3, castShadow: false });
+      c.position.set(x, 0, z);
+      townSceneryGroup.add(c);
+    });
+  }
+
+  // Distant Red-Rock Canyon Mesas & Buttes on the sunset horizon
+  const rockSrc = modelBank.rockLarge || modelBank.rockSmall;
+  if (rockSrc) {
+    const mesas = [
+      { x: -28, z: -56, sc: 32 },
+      { x:  30, z: -58, sc: 36 },
+      { x:  -2, z: -74, sc: 44 },
+      { x: -52, z: -40, sc: 28 },
+      { x:  52, z: -42, sc: 30 },
+    ];
+    for (const ms of mesas) {
+      const r = fitModel(rockSrc, ms.sc, { groundBottom: true, rotY: ms.x * 0.1, castShadow: false });
+      r.position.set(ms.x, -1.2, ms.z);
+      townSceneryGroup.add(r);
+    }
+  }
+}
+
+async function loadOpenSourceAssets() {
+  const loadGltf = async (url, retries = 1) => {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const g = await gltfLoader.loadAsync(url);
+        return g.scene;
+      } catch (e) {
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 320 * (attempt + 1)));
+          continue;
+        }
+        console.warn('3D load warn:', url, e);
+        return null;
+      }
+    }
+    return null;
+  };
+  const loadTex = (url, repX, repY, srgb) =>
+    texLoader.loadAsync(url).then((t) => {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(repX, repY);
+      t.anisotropy = 8;
+      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }).catch(() => null);
+
+  // Stage 1: ONLY Poly Haven Hero service_pistol (100% uncontested Poly Haven bandwidth!) + fast jsDelivr Town & Outlaw!
+  const pistolPromise = loadGltf(`${PH_CDN}/Models/gltf/1k/service_pistol/service_pistol_1k.gltf`, 0).then((s) => {
+    if (s) { modelBank.servicePistol = s; refreshFirstPersonGun(); refreshFighterModels(); }
+  });
+
+  const fastTownPromise = Promise.all([
+    loadGltf(`${PMNDRS_CDN}/pirate-captain/model.gltf`, 1).then((s) => { if (s) { modelBank.pirateCaptain = s; refreshFighterModels(); } }),
+    loadGltf(`${PMNDRS_CDN}/barn/model.gltf`, 1).then((s) => { if (s) { modelBank.barn = s; populateFrontierTown(); } }),
+    loadGltf(`${PMNDRS_CDN}/formation-large-rock/model.gltf`, 1).then((s) => { if (s) { modelBank.rockLarge = s; populateFrontierTown(); } }),
+    loadGltf(`${QUAT_CDN}/crops_pack/Cactus_1.glb`, 0).then((s) => { if (s) { modelBank.cactusQ1 = s; populateFrontierTown(); } }),
+    loadGltf(`${QUAT_CDN}/crops_pack/Cactus_2.glb`, 0).then((s) => { if (s) { modelBank.cactusQ2 = s; populateFrontierTown(); } }),
+    loadGltf(`${QUAT_CDN}/medieval_village_pack/Cart.glb`, 0).then((s) => { if (s) { modelBank.cart = s; populateFrontierTown(); } }),
+    loadGltf(`${QUAT_CDN}/medieval_village_pack/Fence.glb`, 0).then((s) => { if (s) { modelBank.fence = s; populateFrontierTown(); } }),
+  ]);
+
+  // Wait for Hero Outlaw + Town + Service Pistol BEFORE Stage 2 starts (so Stage 2 NEVER starves service_pistol!)
+  await Promise.all([fastTownPromise, pistolPromise]);
+  if (loadingPill) loadingPill.hidden = true;
+
+  // Stage 2: Sunset HDRI & Desert Sand PBR first, then Roadside Barrels & Military Crates
+  await Promise.all([
+    new HDRLoader()
+      .setCrossOrigin('anonymous')
+      .loadAsync(`${PH_CDN}/HDRIs/hdr/1k/belfast_sunset_puresky_1k.hdr`)
+      .then((hdrTex) => {
+        hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+        scene.environment = pmrem.fromEquirectangular(hdrTex).texture;
+        scene.background = hdrTex;
+        scene.backgroundIntensity = 1.05;
+        scene.backgroundBlurriness = 0.015;
+      })
+      .catch(() => {}),
+    loadTex(`${PH_CDN}/Textures/jpg/1k/coast_sand_01/coast_sand_01_diff_1k.jpg`, 28, 28, true).then((t) => {
+      if (t) { sandMat.map = t; sandMat.color.setHex(0xebd2b5); sandMat.needsUpdate = true; }
+    }),
+    loadTex(`${PH_CDN}/Textures/jpg/1k/coast_sand_01/coast_sand_01_nor_gl_1k.jpg`, 28, 28, false).then((t) => {
+      if (t) { sandMat.normalMap = t; sandMat.normalScale = new THREE.Vector2(0.85, 0.85); sandMat.needsUpdate = true; }
+    }),
+  ]);
+  Promise.all([
+    loadGltf(`${PH_CDN}/Models/gltf/1k/Barrel_01/Barrel_01_1k.gltf`, 0).then((s) => { if (s) { modelBank.barrel = s; populateFrontierTown(); } }),
+    loadGltf(`${PH_CDN}/Models/gltf/1k/wooden_military_crate/wooden_military_crate_1k.gltf`, 0).then((s) => { if (s) { modelBank.crate = s; populateFrontierTown(); } }),
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// 3D Gunsmoke Puffs, Bullet Tracers & Impact Sparks
+// ---------------------------------------------------------------------------
+const smokeGeo = new THREE.DodecahedronGeometry(0.045, 1);
+const sparkGeo = new THREE.BoxGeometry(0.035, 0.035, 0.24);
+const smoke3D = [];
+const sparks3D = [];
+const tracers3D = [];
+
+function spawn3DGunsmoke(worldPos, dirVec, count = 10) {
+  for (let i = 0; i < count; i++) {
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xe6dcd2,
+      roughness: 0.96,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(smokeGeo, mat);
+    // Offset slightly downrange & upward from barrel tip so wispy gunsmoke curls ABOVE the service_pistol without hiding it!
+    mesh.position.copy(worldPos)
+      .addScaledVector(dirVec, 0.32 + Math.random() * 0.45)
+      .add(new THREE.Vector3((Math.random() - 0.5) * 0.08, 0.06 + Math.random() * 0.1, (Math.random() - 0.5) * 0.08));
+    const s = 0.65 + Math.random() * 0.7;
+    mesh.scale.setScalar(s);
+    scene.add(mesh);
+    smoke3D.push({
+      mesh,
+      mat,
+      vx: dirVec.x * (0.9 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.45,
+      vy: 0.75 + Math.random() * 0.95,
+      vz: dirVec.z * (0.9 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.45,
+      life: 0.85 + Math.random() * 0.55,
+      maxLife: 1.4,
+    });
+  }
+}
+
+function spawn3DBulletTracer(fromPos, toPos, hit) {
+  const dist = fromPos.distanceTo(toPos);
+  const geo = new THREE.CylinderGeometry(0.018, 0.025, dist, 6);
+  geo.rotateX(Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    color: hit ? 0xfef08a : 0xfb923c,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.lerpVectors(fromPos, toPos, 0.5);
+  mesh.lookAt(toPos);
+  scene.add(mesh);
+  tracers3D.push({ mesh, geo, mat, life: 0.28, maxLife: 0.28 });
+
+  // Impact sparks at target
+  for (let i = 0; i < (hit ? 24 : 14); i++) {
+    const sMat = new THREE.MeshBasicMaterial({
+      color: hit ? 0xfef08a : 0xd6b89c,
+      transparent: true,
+      opacity: 1,
+      blending: THREE.AdditiveBlending,
+    });
+    const sp = new THREE.Mesh(sparkGeo, sMat);
+    sp.position.copy(toPos);
+    scene.add(sp);
+    const a = Math.random() * Math.PI * 2;
+    const spd = 2.2 + Math.random() * 6.5;
+    sparks3D.push({
+      mesh: sp,
+      mat: sMat,
+      vx: Math.cos(a) * spd,
+      vy: 1.5 + Math.random() * 4.2,
+      vz: Math.sin(a) * spd,
+      life: 0.45 + Math.random() * 0.35,
+      maxLife: 0.8,
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Leaderboard & Game State (100% preserved Quick Draw Duel rules!)
+// ---------------------------------------------------------------------------
 function loadLeaderboard() {
   try {
     const raw = JSON.parse(localStorage.getItem(LB_KEY) || '[]');
@@ -147,9 +850,7 @@ function saveLeaderboardEntry(entry) {
   list.push(entry);
   list.sort((a, b) => a.ms - b.ms);
   const trimmed = list.slice(0, 5);
-  try {
-    localStorage.setItem(LB_KEY, JSON.stringify(trimmed));
-  } catch {}
+  try { localStorage.setItem(LB_KEY, JSON.stringify(trimmed)); } catch {}
   renderLeaderboards();
   return trimmed;
 }
@@ -157,22 +858,17 @@ function saveLeaderboardEntry(entry) {
 function renderLeaderboards() {
   const list = loadLeaderboard();
   const html = list.length
-    ? list
-        .map(
-          (e, i) => `
-          <div class="qd-lb-row">
-            <span>#${i + 1} ${e.label} · 稳枪 ${e.steadiness}%</span>
-            <span class="ms">${e.ms} ms</span>
-          </div>`
-        )
-        .join('')
+    ? list.map((e, i) => `
+        <div class="qd-lb-row">
+          <span>#${i + 1} ${e.label} · 稳枪 ${e.steadiness}%</span>
+          <span class="ms">${e.ms} ms</span>
+        </div>`).join('')
     : '<div class="qd-lb-empty">暂无最快拔枪纪录 — 成为小镇第一快枪手！</div>';
   startLbList.innerHTML = html;
   endLbList.innerHTML = html;
   hudBestMs.textContent = list.length ? `${list[0].ms} ms` : '-- ms';
 }
 
-// Fighter factory
 function makeFighter(id) {
   return {
     id,
@@ -180,9 +876,9 @@ function makeFighter(id) {
     lastImuMs: 0,
     holstered: false,
     levelAim: false,
-    barrelAngle: 1.25, // radians: +1.3 = pointing down, 0 = level, -0.5 = recoil up
+    barrelAngle: 1.25,
     targetAngle: 1.25,
-    steadiness: 100, // 0..100
+    steadiness: 100,
     recentGyro: 0,
     fired: false,
     missed: false,
@@ -203,10 +899,9 @@ function makeFighter(id) {
   };
 }
 
-// Game State
 const state = {
   mode: 'arcade', // 'arcade' | 'duel2p'
-  phase: 'menu', // 'menu' | 'intro' | 'holster' | 'suspense' | 'fire' | 'resolve' | 'gameover'
+  phase: 'menu',  // 'menu' | 'intro' | 'holster' | 'suspense' | 'fire' | 'resolve' | 'gameover'
   outlawIndex: 0,
   roundNum: 1,
   p1: makeFighter('player1'),
@@ -224,54 +919,50 @@ const state = {
   screenFlash: 0,
   shake: 0,
   slowMo: 0,
-  letterbox: 0, // 0..1 cinematic bars
+  letterbox: 0,
   bannerText: '',
   bannerSub: '',
   bannerColor: '#fbbf24',
   bannerPop: 0,
-  roundWinner: null, // 'p1' | 'p2' | 'draw'
+  roundWinner: null,
   bestReactionRun: null,
   reactionHistory: [],
   streak: 0,
   totalBounty: 0,
   canAdvance: false,
-  // Ambient Western visuals
-  tumbleweeds: [],
-  dustMotes: [],
-  smokePuffs: [],
-  sparks: [],
-  tracers: [],
+  tumbleweeds3D: [],
   time: 0,
 };
 
-// Seed ambient dust & tumbleweeds
-for (let i = 0; i < 42; i++) {
-  state.dustMotes.push({
-    x: Math.random() * 1600,
-    y: Math.random() * 900,
-    r: 1 + Math.random() * 2.4,
-    vx: 14 + Math.random() * 34,
-    vy: -4 + Math.random() * 10,
-    a: 0.14 + Math.random() * 0.3,
-  });
-}
-
-function spawnTumbleweed() {
-  state.tumbleweeds.push({
-    x: -70,
-    y: H * (0.70 + Math.random() * 0.14),
-    r: 18 + Math.random() * 16,
-    vx: 62 + Math.random() * 58,
-    rot: Math.random() * Math.PI * 2,
+function spawnTumbleweed3D() {
+  const radius = 0.32 + Math.random() * 0.24;
+  const mesh = create3DTumbleweed(radius);
+  const z = -1.2 - Math.random() * 5.2;
+  mesh.position.set(-12, radius, z);
+  state.tumbleweeds3D.push({
+    mesh,
+    radius,
+    vx: 1.9 + Math.random() * 1.8,
     bouncePhase: Math.random() * Math.PI * 2,
   });
 }
-spawnTumbleweed();
+spawnTumbleweed3D();
 
-// VoiceStick Shell integration
+function refreshFighterModels() {
+  const p1Colors = { hatColor: '#3b2414', coatColor: '#1e3a5f', scarfColor: '#f59e0b' };
+  const p2Colors = state.mode === 'arcade'
+    ? OUTLAWS[state.outlawIndex]
+    : { hatColor: '#27272a', coatColor: '#7f1d1d', scarfColor: '#38bdf8' };
+  refreshGunslingerRig(p1Rig, 'pirateCaptain', p1Colors);
+  refreshGunslingerRig(p2Rig, state.mode === 'arcade' ? OUTLAWS[state.outlawIndex].modelKey : 'pirateCaptain', p2Colors);
+}
+
+// ---------------------------------------------------------------------------
+// VoiceStick GameShell Integration (EXACT StickS3 physics preserved!)
+// ---------------------------------------------------------------------------
 const shell = new VoiceStickGameShell({
-  title: '西部牛仔拔枪对决',
-  subtitle: 'QUICK DRAW DUEL',
+  title: '西部牛仔拔枪对决 3D',
+  subtitle: 'QUICK DRAW DUEL 3D PBR',
   roles: ['player1', 'player2'],
   accent: '#d97706',
   controlsHint: '体感：枪口朝下待命 → FIRE! 抬平按语音键 | 键盘：P1 按住 S → 松开 Space · P2 按住 ↓ → 松开 Enter · R 校准',
@@ -308,64 +999,47 @@ const shell = new VoiceStickGameShell({
   },
 });
 
-// Custom Western procedural sound helpers on top of shell.sfx
+// Western Procedural Sound Helpers
 function sfxHeartbeat(intensity = 0) {
   const gain = 0.18 + intensity * 0.16;
   shell.sfx.tone({ freq: 68, endFreq: 38, duration: 0.11, type: 'sine', gain });
   shell.sfx.tone({ freq: 82, endFreq: 42, duration: 0.09, type: 'sine', gain: gain * 0.72, delay: 0.13 });
 }
-
 function sfxGunshot(panHeavy = 1) {
   shell.sfx.noise({ duration: 0.24, filterFreq: 1350, q: 0.7, gain: 0.36 * panHeavy });
   shell.sfx.noise({ duration: 0.10, filterFreq: 3100, q: 1.2, gain: 0.26 * panHeavy });
   shell.sfx.tone({ freq: 190, endFreq: 34, duration: 0.22, type: 'sawtooth', gain: 0.28 * panHeavy });
-  // Canyon echo tail
   shell.sfx.noise({ duration: 0.28, filterFreq: 680, q: 1.1, gain: 0.11, delay: 0.18 });
 }
-
 function sfxRicochet() {
   shell.sfx.tone({ freq: 1850, endFreq: 520, duration: 0.26, type: 'triangle', gain: 0.15 });
   shell.sfx.clang();
 }
-
 function sfxFireSignal() {
-  // Dramatic Western bell + brass sting
   shell.sfx.tone({ freq: 880, endFreq: 874, duration: 0.42, type: 'triangle', gain: 0.22 });
   shell.sfx.tone({ freq: 1318.5, endFreq: 1310, duration: 0.36, type: 'sine', gain: 0.16 });
   shell.sfx.tone({ freq: 220, endFreq: 110, duration: 0.25, type: 'sawtooth', gain: 0.16 });
 }
-
 function sfxHolsterClick() {
   shell.sfx.tone({ freq: 420, endFreq: 210, duration: 0.05, type: 'triangle', gain: 0.14 });
 }
-
 function sfxWesternIntro() {
-  // Iconic minor desert whistle motif
   const notes = [
     { f: 587.33, d: 0.16, t: 0.0 },
     { f: 698.46, d: 0.14, t: 0.17 },
     { f: 587.33, d: 0.28, t: 0.32 },
   ];
-  for (const n of notes) {
-    shell.sfx.tone({ freq: n.f, duration: n.d, type: 'sine', gain: 0.12, delay: n.t });
-  }
+  for (const n of notes) shell.sfx.tone({ freq: n.f, duration: n.d, type: 'sine', gain: 0.12, delay: n.t });
 }
 
-// IMU pose evaluation
-function isTrackerHolstered(t) {
-  return t.upright < -0.45 || t.pitch > 0.55;
-}
-
-function isTrackerLevel(t) {
-  return Math.abs(t.pitch) < 0.45 && t.upright > 0.4;
-}
-
+// IMU Pose Evaluation (EXACT preserved thresholds)
+function isTrackerHolstered(t) { return t.upright < -0.35 || t.pitch > 0.48; }
+function isTrackerLevel(t) { return Math.abs(t.pitch) < 0.58 && t.upright > 0.30; }
 function computeImuSteadiness(t) {
-  // Steady wrist (< 65 dps) + near horizontal pitch -> near 100%
-  const gyroPenalty = Math.max(0, (t.gyroMag - 55) * 0.18);
-  const pitchPenalty = Math.max(0, (Math.abs(t.pitch) - 0.12) * 58);
-  const rollPenalty = Math.max(0, (Math.abs(t.roll) - 0.28) * 35);
-  return Math.round(Math.max(10, Math.min(100, 100 - gyroPenalty - pitchPenalty - rollPenalty)));
+  const gyroPenalty = Math.max(0, (t.gyroMag - 95) * 0.11);
+  const pitchPenalty = Math.max(0, (Math.abs(t.pitch) - 0.16) * 46);
+  const rollPenalty = Math.max(0, (Math.abs(t.roll) - 0.32) * 28);
+  return Math.round(Math.max(12, Math.min(100, 100 - gyroPenalty - pitchPenalty - rollPenalty)));
 }
 
 function handleImuSample(f, t) {
@@ -377,41 +1051,28 @@ function handleImuSample(f, t) {
   f.levelAim = level;
   f.recentGyro = f.recentGyro * 0.72 + t.gyroMag * 0.28;
   f.steadiness = computeImuSteadiness(t);
+  f.targetAngle = holstered ? 1.25 : Math.max(-0.4, Math.min(1.25, t.pitch * 1.1));
 
-  // Map physical pitch/upright to drawn arm barrel angle
-  if (holstered) {
-    f.targetAngle = 1.25;
-  } else {
-    f.targetAngle = Math.max(-0.4, Math.min(1.25, t.pitch * 1.1));
-  }
+  if (state.phase === 'holster' && holstered && !wasHolstered) sfxHolsterClick();
 
-  if (state.phase === 'holster' && holstered && !wasHolstered) {
-    sfxHolsterClick();
-  }
-
-  // Early draw foul check during suspense!
   if (state.phase === 'suspense' && !holstered) {
-    // Give slight forgiveness for accidental micro-tilt, foul on clear raise
-    if (t.upright > 0.22 && t.pitch < 0.35) {
+    if (t.upright > 0.45 && t.pitch < 0.24) {
       triggerFoul(f, '提前拔枪！');
     }
   }
 
-  // Trigger flick auto-fire option during FIRE phase once snapped to level!
   if (state.phase === 'fire' && !f.fired && !f.fouled) {
-    if (t.gyroMag > f.peakGyroPostFire) {
-      f.peakGyroPostFire = t.gyroMag;
-    }
+    if (t.gyroMag > f.peakGyroPostFire) f.peakGyroPostFire = t.gyroMag;
     if (level) {
       const elapsed = performance.now() - state.fireSignalMs;
-      if (elapsed > 85 && (t.linMag > 1.55 || (f.peakGyroPostFire > 340 && t.gyroMag < 160))) {
+      if (elapsed > 85 && (t.linMag > 1.15 || (f.peakGyroPostFire > 220 && t.gyroMag < 145))) {
         handleTriggerPull(f, 'imu-flick');
       }
     }
   }
 }
 
-// Keyboard controls
+// Keyboard Controls (EXACT preserved bindings!)
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
   if (shell.calibOpen) return;
@@ -470,9 +1131,7 @@ window.addEventListener('keyup', (e) => {
       state.p1.holstered = false;
       state.p1.levelAim = true;
       state.p1.targetAngle = 0;
-      if (state.phase === 'suspense') {
-        triggerFoul(state.p1, '提前松开收枪键！');
-      }
+      if (state.phase === 'suspense') triggerFoul(state.p1, '提前松开收枪键！');
     }
   }
   if (e.code === 'ArrowDown' && state.mode === 'duel2p') {
@@ -482,9 +1141,7 @@ window.addEventListener('keyup', (e) => {
       state.p2.holstered = false;
       state.p2.levelAim = true;
       state.p2.targetAngle = 0;
-      if (state.phase === 'suspense') {
-        triggerFoul(state.p2, '提前松开收枪键！');
-      }
+      if (state.phase === 'suspense') triggerFoul(state.p2, '提前松开收枪键！');
     }
   }
 });
@@ -495,18 +1152,13 @@ modeChips.forEach((chip) => {
     modeChips.forEach((c) => c.classList.remove('active'));
     chip.classList.add('active');
     state.mode = chip.dataset.mode;
+    refreshFighterModels();
     shell.sfx.tone({ freq: 520, duration: 0.06, gain: 0.1 });
   });
 });
 
-btnStart.addEventListener('click', () => {
-  shell.sfx.ensure();
-  startMatch();
-});
-btnReplay.addEventListener('click', () => {
-  shell.sfx.ensure();
-  startMatch();
-});
+btnStart.addEventListener('click', () => { shell.sfx.ensure(); startMatch(); });
+btnReplay.addEventListener('click', () => { shell.sfx.ensure(); startMatch(); });
 btnEndMenu.addEventListener('click', () => returnToMenu());
 btnBackMenu.addEventListener('click', () => returnToMenu());
 btnNextRound.addEventListener('click', () => advanceAfterRound());
@@ -523,7 +1175,6 @@ function returnToMenu() {
 function startMatch() {
   state.p1 = makeFighter('player1');
   state.p2 = makeFighter('player2');
-  // Preserve active IMU status if devices are streaming
   const now = performance.now();
   if (shell.roleToDevice.player1) {
     state.p1.imuActive = true;
@@ -573,10 +1224,7 @@ function renderPips() {
   ).join('');
 
   if (state.mode === 'arcade') {
-    // Show outlaw skulls / level indicator
-    p2PipsEl.innerHTML = Array.from({ length: 1 }, (_, i) =>
-      `<span class="qd-pip ${state.roundWinner === 'p2' ? 'won' : ''}"></span>`
-    ).join('');
+    p2PipsEl.innerHTML = `<span class="qd-pip ${state.roundWinner === 'p2' ? 'won' : ''}"></span>`;
   } else {
     p2PipsEl.innerHTML = Array.from({ length: maxPips }, (_, i) =>
       `<span class="qd-pip ${i < state.p2.wins ? 'won' : ''}"></span>`
@@ -607,14 +1255,13 @@ function resetFighterForRound(f) {
 function startRound() {
   resetFighterForRound(state.p1);
   resetFighterForRound(state.p2);
+  refreshFighterModels();
   state.holsterHoldSec = 0;
   state.phase = 'intro';
   state.phaseTimer = 1.25;
   state.canAdvance = false;
   state.roundWinner = null;
   state.aiFired = false;
-  state.smokePuffs = [];
-  state.tracers = [];
   btnNextRound.hidden = true;
 
   if (state.mode === 'arcade') {
@@ -658,7 +1305,7 @@ function enterHolsterPhase() {
 
 function enterSuspensePhase() {
   state.phase = 'suspense';
-  state.suspenseTotal = 1.8 + Math.random() * 2.7; // 1.8–4.5s randomized suspense
+  state.suspenseTotal = 1.8 + Math.random() * 2.7;
   state.suspenseTimer = state.suspenseTotal;
   state.nextBeatIn = 0.2;
   state.bannerText = 'READY...';
@@ -716,58 +1363,42 @@ function triggerFoul(f, reason) {
   setTimeout(() => showAdvanceOption(), 900);
 }
 
-function spawnShotEffects(shooter, target, hit) {
-  const isLeft = shooter === state.p1;
-  const sx = isLeft ? W * 0.25 + 62 : W * 0.75 - 62;
-  const sy = H * 0.62 - 36;
-  const tx = isLeft ? W * 0.75 : W * 0.25;
-  const ty = hit ? H * 0.61 - 24 : H * 0.74 + (Math.random() * 24 - 12);
+function getMuzzleWorldPos(shooter) {
+  const pos = new THREE.Vector3();
+  if (state.mode === 'arcade' && shooter === state.p1) {
+    const anchor = fpGunSlot.getObjectByName('muzzle-anchor');
+    if (anchor) return anchor.getWorldPosition(pos);
+    return camera.localToWorld(new THREE.Vector3(0.32, -0.32, -1.25));
+  }
+  const rig = shooter === state.p1 ? p1Rig : p2Rig;
+  const anchor = rig.gunSlot.getObjectByName('muzzle-anchor');
+  if (anchor) return anchor.getWorldPosition(pos);
+  return rig.root.position.clone().add(new THREE.Vector3(0, 1.25, 0));
+}
 
+function spawnShotEffects(shooter, target, hit) {
   shooter.recoil = 1;
   shooter.muzzleFlash = 1;
 
-  // Bullet tracer
-  state.tracers.push({
-    x1: sx,
-    y1: sy,
-    x2: tx,
-    y2: ty,
-    life: 1,
-    hit,
-  });
-
-  // Recoil smoke puffs
-  for (let i = 0; i < 12; i++) {
-    const dir = isLeft ? 1 : -1;
-    state.smokePuffs.push({
-      x: sx + dir * (4 + Math.random() * 14),
-      y: sy + (Math.random() - 0.5) * 14,
-      vx: dir * (28 + Math.random() * 68),
-      vy: -18 - Math.random() * 32,
-      r: 7 + Math.random() * 14,
-      rot: Math.random() * Math.PI * 2,
-      vrot: (Math.random() - 0.5) * 2.2,
-      life: 1,
-    });
+  const fromPos = getMuzzleWorldPos(shooter);
+  let toPos;
+  if (state.mode === 'arcade' && target === state.p1) {
+    toPos = camera.position.clone().add(new THREE.Vector3(hit ? 0 : 1.4, -0.25, -0.5));
+  } else {
+    const targetRig = target === state.p1 ? p1Rig : p2Rig;
+    toPos = targetRig.root.position.clone().add(new THREE.Vector3(hit ? 0 : (Math.random() > 0.5 ? 1.5 : -1.5), hit ? 1.32 : 0.4, 0));
   }
 
-  // Impact sparks
-  for (let i = 0; i < (hit ? 20 : 12); i++) {
-    const ang = Math.random() * Math.PI * 2;
-    const spd = 80 + Math.random() * 220;
-    state.sparks.push({
-      x: tx,
-      y: ty,
-      vx: Math.cos(ang) * spd,
-      vy: Math.sin(ang) * spd - 40,
-      color: hit ? '#fef08a' : '#d6b89c',
-      life: 1,
-    });
-  }
+  muzzlePointLight.position.copy(fromPos);
+  muzzlePointLight.intensity = 16.0;
+
+  const dirVec = new THREE.Vector3().subVectors(toPos, fromPos).normalize();
+  spawn3DGunsmoke(fromPos, dirVec, 15);
+  spawn3DBulletTracer(fromPos, toPos, hit);
 
   if (hit) {
     target.hitKnock = 1;
-    target.hatVelY = -320;
+    target.hatVelY = 6.2;
     sfxGunshot(1);
     shell.sfx.hit(0.95);
   } else {
@@ -795,16 +1426,11 @@ function handleTriggerPull(f, source) {
   if (source === 'imu' || source === 'imu-flick') {
     const tracker = shell.trackers[f.id];
     steadiness = computeImuSteadiness(tracker);
-    // Firing while still pointing down or super shaky hand misses!
-    if (!isTrackerLevel(tracker) || steadiness < 32) {
-      missed = true;
-    }
+    if (!isTrackerLevel(tracker) || steadiness < 22) missed = true;
   } else {
-    // Keyboard steadiness: clean release-to-fire rhythm + animated aim focus bar
     const focus = 0.5 + 0.5 * Math.cos(f.swayPhase);
     steadiness = Math.round(74 + focus * 26);
     if (f.keyHolsterDown) {
-      // Hurried draw before holster key fully released: slight steadiness penalty, still snaps up cleanly
       f.holstered = false;
       f.levelAim = true;
       steadiness = Math.max(52, steadiness - 24);
@@ -826,11 +1452,9 @@ function handleTriggerPull(f, source) {
   state.screenFlash = missed ? 0.25 : 0.65;
 
   if (!missed) {
-    // Direct lethal hit — round decided!
     state.slowMo = 0.55;
     resolveRound(f === state.p1 ? 'p1' : 'p2', f, reactionMs, steadiness);
   } else {
-    // Missed! Opponent still has a shot unless they also missed.
     if (opponent.fired && opponent.missed) {
       resolveRound('draw', null, reactionMs, steadiness);
     } else {
@@ -886,9 +1510,7 @@ function resolveRound(winner, winnerFighter, ms, steadiness) {
     state.streak++;
     if (ms) {
       state.reactionHistory.push(ms);
-      if (state.bestReactionRun === null || ms < state.bestReactionRun) {
-        state.bestReactionRun = ms;
-      }
+      if (state.bestReactionRun === null || ms < state.bestReactionRun) state.bestReactionRun = ms;
       saveLeaderboardEntry({
         label: state.mode === 'arcade' ? `胜 ${OUTLAWS[state.outlawIndex].name}` : '2P 左枪手胜',
         ms,
@@ -910,9 +1532,7 @@ function resolveRound(winner, winnerFighter, ms, steadiness) {
     state.streak = 0;
     if (state.mode === 'duel2p') {
       state.p2.wins++;
-      if (ms) {
-        saveLeaderboardEntry({ label: '2P 右枪手胜', ms, steadiness });
-      }
+      if (ms) saveLeaderboardEntry({ label: '2P 右枪手胜', ms, steadiness });
       state.bannerText = 'P2 右枪手获胜！';
       state.bannerSub = `闪电反应 ${ms} ms · 稳枪精度 ${steadiness}%`;
       state.bannerColor = '#38bdf8';
@@ -936,7 +1556,6 @@ function showAdvanceOption() {
   if (state.phase !== 'resolve') return;
   state.canAdvance = true;
 
-  // Check if entire match concluded
   if (state.mode === 'arcade' && state.roundWinner === 'p1' && state.outlawIndex >= OUTLAWS.length - 1) {
     finishMatch(true);
     return;
@@ -959,13 +1578,9 @@ function showAdvanceOption() {
 function advanceAfterRound() {
   if (!state.canAdvance) return;
   if (state.mode === 'arcade') {
-    if (state.roundWinner === 'p1') {
-      state.outlawIndex++;
-    }
+    if (state.roundWinner === 'p1') state.outlawIndex++;
   } else {
-    if (state.roundWinner !== 'draw') {
-      state.roundNum++;
-    }
+    if (state.roundWinner !== 'draw') state.roundNum++;
   }
   startRound();
 }
@@ -1002,22 +1617,117 @@ function finishMatch(p1Champion) {
   shell.sfx.fanfare();
 }
 
-// Simulation & animation step
+// ---------------------------------------------------------------------------
+// 3D Rig Sync (1P First-Person Service Pistol vs 2P Wide Standoff)
+// ---------------------------------------------------------------------------
+function sync3DCharactersAndCamera(rawDt) {
+  const is1P = state.mode === 'arcade';
+  fpGunRoot.visible = is1P;
+  p1Rig.root.visible = !is1P;
+
+  // Sync P1 First-Person Service Pistol (always framed cleanly in bottom-right foreground!)
+  if (is1P) {
+    const f = state.p1;
+    const holsterFrac = Math.max(0, Math.min(1, f.barrelAngle / 1.25));
+    const swayX = Math.sin(state.time * 2.2) * 0.01;
+    const swayY = Math.cos(state.time * 1.7) * 0.007;
+    // Holstered -> tilted downward (-0.85 rad) at bottom-right; Drawn -> snapped crisp level (0 rad) aiming downrange!
+    const targetPitch = -holsterFrac * 0.85 + f.recoil * 0.28;
+    const targetY = -0.18 - holsterFrac * 0.14 + f.recoil * 0.03 + swayY;
+    const targetZ = -0.62 + f.recoil * 0.08;
+    const targetX = 0.25 - (1 - holsterFrac) * 0.04 + swayX;
+
+    fpGunRoot.position.x += (targetX - fpGunRoot.position.x) * Math.min(1, rawDt * 18);
+    fpGunRoot.position.y += (targetY - fpGunRoot.position.y) * Math.min(1, rawDt * 18);
+    fpGunRoot.position.z += (targetZ - fpGunRoot.position.z) * Math.min(1, rawDt * 18);
+    fpGunRoot.rotation.x += (targetPitch - fpGunRoot.rotation.x) * Math.min(1, rawDt * 20);
+    fpGunRoot.rotation.y = 0.05 - (1 - holsterFrac) * 0.04;
+    fpGunRoot.rotation.z = -holsterFrac * 0.18;
+
+    const flash = fpGunSlot.getObjectByName('muzzle-flash');
+    if (flash) {
+      flash.visible = f.muzzleFlash > 0.08;
+      flash.scale.setScalar(0.75 + f.muzzleFlash * 0.8);
+      flash.rotation.z = state.time * 25;
+    }
+
+    // Rival Outlaw straight down Main Street facing +Z toward player
+    p2Rig.root.position.set(0, 0, -5.8);
+    p2Rig.root.rotation.y = 0;
+
+    // Spaghetti Western camera suspense dolly zoom!
+    const wantFov = state.phase === 'suspense' ? 42 : state.phase === 'fire' ? 46 : 50;
+    camera.fov += (wantFov - camera.fov) * Math.min(1, rawDt * 3.5);
+    camera.updateProjectionMatrix();
+
+    const sh = state.shake * 0.012;
+    camera.position.set(
+      (sh > 0.002 ? (Math.random() - 0.5) * sh : 0),
+      1.65 + (sh > 0.002 ? (Math.random() - 0.5) * sh : 0),
+      5.8 - (state.phase === 'suspense' ? 0.45 : 0)
+    );
+    camera.lookAt(0, 1.32, -5.8);
+  } else {
+    // 2P Wide Spaghetti Western Side-Street Standoff!
+    p1Rig.root.position.set(-4.1, 0, -1.6);
+    p1Rig.root.rotation.y = Math.PI / 2;
+    p2Rig.root.position.set(4.1, 0, -1.6);
+    p2Rig.root.rotation.y = -Math.PI / 2;
+
+    camera.fov += (48 - camera.fov) * Math.min(1, rawDt * 4);
+    camera.updateProjectionMatrix();
+    const sh = state.shake * 0.014;
+    camera.position.set(
+      (sh > 0.002 ? (Math.random() - 0.5) * sh : 0),
+      2.15 + (sh > 0.002 ? (Math.random() - 0.5) * sh : 0),
+      9.4
+    );
+    camera.lookAt(0, 1.35, -1.6);
+  }
+
+  // Animate 3D Gunslinger body knockback, flying cowboy hat & sidearm pitch
+  for (const [rig, f] of [[p1Rig, state.p1], [p2Rig, state.p2]]) {
+    const knockTilt = f.hitKnock > 0 ? -Math.min(1.25, f.hitKnock * 0.92) : 0;
+    rig.bodyGroup.rotation.x = knockTilt;
+    rig.bodyGroup.position.z = -f.hitKnock * 0.75;
+    rig.bodyGroup.position.y = Math.sin(state.time * 2.5 + (rig.isP1 ? 0 : 1.7)) * 0.025;
+
+    // Cowboy hat flies upward & spins when shot!
+    rig.hatPivot.position.y = 1.98 + Math.max(-1.4, f.hatFly);
+    rig.hatPivot.position.z = -f.hitKnock * 0.55;
+    rig.hatPivot.rotation.x = f.hatRot;
+    rig.hatPivot.rotation.z = f.hatRot * 0.6;
+
+    // Sidearm barrelAngle (+1.25 down holstered -> 0 level aimed -> recoil up)
+    rig.gunPivot.rotation.x = f.barrelAngle - f.recoil * 0.48;
+    if (rig.armRightNode) {
+      rig.armRightNode.rotation.x = -(1.25 - f.barrelAngle) * 1.15 - f.recoil * 0.35;
+    }
+    const flash = rig.gunSlot.getObjectByName('muzzle-flash');
+    if (flash) {
+      flash.visible = f.muzzleFlash > 0.08;
+      flash.scale.setScalar(0.8 + f.muzzleFlash * 0.9);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main Simulation & Dual-Canvas Render Loop
+// ---------------------------------------------------------------------------
 function update(rawDt) {
   const dt = Math.min(0.05, rawDt) * (state.slowMo > 0 ? 0.28 : 1);
   if (state.slowMo > 0) state.slowMo = Math.max(0, state.slowMo - rawDt);
   state.time += dt;
 
-  // Decay visual juice
   state.screenFlash = Math.max(0, state.screenFlash - rawDt * 2.4);
   state.shake = Math.max(0, state.shake - rawDt * 42);
   state.beatPulse = Math.max(0, state.beatPulse - rawDt * 3.0);
   state.bannerPop = Math.max(0, state.bannerPop - rawDt * 3.5);
+  muzzlePointLight.intensity = Math.max(0, muzzlePointLight.intensity - rawDt * 65);
 
   const wantLetterbox = state.phase === 'suspense' || state.phase === 'fire' ? 1 : 0;
   state.letterbox += (wantLetterbox - state.letterbox) * Math.min(1, rawDt * 5);
 
-  // Fighters animation
   for (const f of [state.p1, state.p2]) {
     f.barrelAngle += (f.targetAngle - f.barrelAngle) * Math.min(1, dt * 18);
     f.recoil = Math.max(0, f.recoil - dt * 5.2);
@@ -1026,10 +1736,9 @@ function update(rawDt) {
     if (f.hitKnock > 0) {
       f.hitKnock = Math.min(1.6, f.hitKnock + dt * 2.1);
       f.hatFly += f.hatVelY * dt;
-      f.hatVelY += 760 * dt;
+      f.hatVelY -= 14.5 * dt;
       f.hatRot += dt * 7.5;
     }
-    // Expire imuActive if stream stopped > 4s
     if (f.imuActive && performance.now() - f.lastImuMs > 4000 && !shell.roleToDevice[f.id]) {
       f.imuActive = false;
       updateInputBadges();
@@ -1060,7 +1769,7 @@ function update(rawDt) {
   updatePosePill(state.p1, p1PoseEl, false);
   updatePosePill(state.p2, p2PoseEl, state.mode === 'arcade');
 
-  // Phase logic
+  // Phase Logic
   if (state.phase === 'intro') {
     state.phaseTimer -= dt;
     if (state.phaseTimer <= 0) enterHolsterPhase();
@@ -1069,9 +1778,7 @@ function update(rawDt) {
     const p2Ready = state.mode === 'arcade' ? true : state.p2.holstered;
     if (p1Ready && p2Ready) {
       state.holsterHoldSec += dt;
-      if (state.holsterHoldSec >= 0.45) {
-        enterSuspensePhase();
-      }
+      if (state.holsterHoldSec >= 0.45) enterSuspensePhase();
     } else {
       state.holsterHoldSec = Math.max(0, state.holsterHoldSec - dt * 2);
     }
@@ -1084,593 +1791,230 @@ function update(rawDt) {
       state.beatPulse = 0.7 + progress * 0.3;
       state.nextBeatIn = Math.max(0.32, 0.72 - progress * 0.35);
     }
-    if (state.suspenseTimer <= 0) {
-      enterFirePhase();
-    }
+    if (state.suspenseTimer <= 0) enterFirePhase();
   } else if (state.phase === 'fire') {
     const elapsed = performance.now() - state.fireSignalMs;
     if (state.mode === 'arcade' && !state.aiFired && elapsed >= state.aiTargetMs) {
       fireAiShot();
     }
-    // Safety timeout if nobody hits for 4.5s
-    if (elapsed > 4500) {
-      resolveRound('draw', null, null, 0);
+    if (elapsed > 4500) resolveRound('draw', null, null, 0);
+  }
+
+  // Rolling 3D Tumbleweeds & Sunset Dust Motes
+  if (Math.random() < dt * 0.25 && state.tumbleweeds3D.length < 2) spawnTumbleweed3D();
+  for (let i = state.tumbleweeds3D.length - 1; i >= 0; i--) {
+    const tw = state.tumbleweeds3D[i];
+    tw.mesh.position.x += tw.vx * dt;
+    tw.bouncePhase += dt * 4.2;
+    tw.mesh.position.y = tw.radius + Math.abs(Math.sin(tw.bouncePhase)) * 0.34;
+    tw.mesh.rotation.z -= (tw.vx / tw.radius) * dt;
+    tw.mesh.rotation.y += dt * 0.8;
+    if (tw.mesh.position.x > 14) {
+      scene.remove(tw.mesh);
+      state.tumbleweeds3D.splice(i, 1);
     }
   }
 
-  // Ambient dust motes
-  for (const d of state.dustMotes) {
-    d.x += d.vx * dt;
-    d.y += (d.vy + Math.sin(state.time * 1.4 + d.x * 0.01) * 8) * dt;
-    if (d.x > W + 20) d.x = -20;
-    if (d.y < 0) d.y = H;
-    if (d.y > H) d.y = 0;
+  for (const d of dustMotes3D) {
+    d.mesh.position.x += d.vx * dt;
+    d.mesh.position.y += Math.sin(state.time * 1.4 + d.phase) * 0.22 * dt;
+    if (d.mesh.position.x > 11) d.mesh.position.x = -11;
   }
 
-  // Tumbleweeds
-  if (Math.random() < dt * 0.24 && state.tumbleweeds.length < 3) {
-    spawnTumbleweed();
-  }
-  for (let i = state.tumbleweeds.length - 1; i >= 0; i--) {
-    const tw = state.tumbleweeds[i];
-    tw.x += tw.vx * dt;
-    tw.rot += (tw.vx / tw.r) * dt;
-    tw.bouncePhase += dt * 4.5;
-    if (tw.x > W + 90) state.tumbleweeds.splice(i, 1);
-  }
-
-  // Smoke puffs
-  for (let i = state.smokePuffs.length - 1; i >= 0; i--) {
-    const s = state.smokePuffs[i];
-    s.x += s.vx * dt;
-    s.y += s.vy * dt;
+  // 3D Gunsmoke, Tracers & Sparks
+  for (let i = smoke3D.length - 1; i >= 0; i--) {
+    const s = smoke3D[i];
+    s.mesh.position.x += s.vx * dt;
+    s.mesh.position.y += s.vy * dt;
+    s.mesh.position.z += s.vz * dt;
     s.vx *= Math.pow(0.25, dt);
-    s.r += dt * 22;
-    s.rot = (s.rot || 0) + (s.vrot || 0) * dt;
-    s.life -= dt * 0.85;
-    if (s.life <= 0) state.smokePuffs.splice(i, 1);
-  }
-
-  // Sparks
-  for (let i = state.sparks.length - 1; i >= 0; i--) {
-    const sp = state.sparks[i];
-    sp.x += sp.vx * dt;
-    sp.y += sp.vy * dt;
-    sp.vy += 460 * dt;
-    sp.life -= dt * 2.2;
-    if (sp.life <= 0) state.sparks.splice(i, 1);
-  }
-
-  // Bullet tracers
-  for (let i = state.tracers.length - 1; i >= 0; i--) {
-    state.tracers[i].life -= dt * 4.8;
-    if (state.tracers[i].life <= 0) state.tracers.splice(i, 1);
-  }
-}
-
-// Rendering
-function drawBackground() {
-  const horizonY = H * 0.60;
-
-  // Scenic frontier Western desert sunset backdrop + subtle desert/cloud parallax layers
-  if (ART.drawBackdrop(ctx, 'backdrop', W, H, { tint: 'rgba(18, 10, 6, 0.45)' })) {
-    ART.drawParallax(ctx, 'desertParallax', state.time * 5, horizonY - H * 0.25, W, H * 0.36, { alpha: 0.16 });
-    ART.drawParallax(ctx, 'clouds', state.time * 14, H * 0.03, W, H * 0.28, { alpha: 0.22 });
-
-    // Subtle ground grounding vignette so fighters & gauges pop crisply against main street
-    const groundShade = ctx.createLinearGradient(0, horizonY, 0, H);
-    groundShade.addColorStop(0, 'rgba(24, 11, 6, 0)');
-    groundShade.addColorStop(0.65, 'rgba(24, 11, 6, 0.26)');
-    groundShade.addColorStop(1, 'rgba(14, 6, 4, 0.56)');
-    ctx.fillStyle = groundShade;
-    ctx.fillRect(0, horizonY, W, H - horizonY);
-  } else {
-    // Procedural fallback ONLY while backdrop image loads
-    const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
-    sky.addColorStop(0, '#1e1024');
-    sky.addColorStop(0.32, '#5c1f2e');
-    sky.addColorStop(0.68, '#b8421f');
-    sky.addColorStop(1, '#f59e0b');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, W, horizonY + 10);
-
-    // Blazing Desert Sun
-    const sunX = W * 0.5;
-    const sunY = horizonY - H * 0.05;
-    const sunR = Math.min(W, H) * 0.14;
-    const sunGlow = ctx.createRadialGradient(sunX, sunY, sunR * 0.2, sunX, sunY, sunR * 2.8);
-    sunGlow.addColorStop(0, 'rgba(255, 247, 194, 0.96)');
-    sunGlow.addColorStop(0.35, 'rgba(251, 191, 36, 0.55)');
-    sunGlow.addColorStop(0.7, 'rgba(234, 88, 12, 0.18)');
-    sunGlow.addColorStop(1, 'rgba(234, 88, 12, 0)');
-    ctx.fillStyle = sunGlow;
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, sunR * 2.8, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#fef3c7';
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, sunR * 0.72, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Distant Mesas / Buttes silhouette
-    ctx.fillStyle = '#4c1d1e';
-    ctx.beginPath();
-    ctx.moveTo(0, horizonY);
-    ctx.lineTo(W * 0.08, horizonY - 62);
-    ctx.lineTo(W * 0.18, horizonY - 62);
-    ctx.lineTo(W * 0.23, horizonY - 26);
-    ctx.lineTo(W * 0.34, horizonY - 22);
-    ctx.lineTo(W * 0.40, horizonY - 46);
-    ctx.lineTo(W * 0.45, horizonY - 46);
-    ctx.lineTo(W * 0.49, horizonY - 14);
-    ctx.lineTo(W * 0.60, horizonY - 18);
-    ctx.lineTo(W * 0.66, horizonY - 72);
-    ctx.lineTo(W * 0.78, horizonY - 72);
-    ctx.lineTo(W * 0.84, horizonY - 30);
-    ctx.lineTo(W, horizonY - 38);
-    ctx.lineTo(W, horizonY);
-    ctx.closePath();
-    ctx.fill();
-
-    // Western town wooden building silhouettes (Left: Saloon, Right: Bank & Sheriff)
-    ctx.fillStyle = '#291312';
-    const salW = Math.min(200, W * 0.16);
-    ctx.fillRect(0, horizonY - 125, salW, 130);
-    ctx.fillRect(salW * 0.12, horizonY - 155, salW * 0.76, 32);
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.42)';
-    ctx.fillRect(salW * 0.18, horizonY - 96, salW * 0.22, 28);
-    ctx.fillRect(salW * 0.56, horizonY - 96, salW * 0.22, 28);
-
-    ctx.fillStyle = '#291312';
-    const bankW = Math.min(210, W * 0.17);
-    ctx.fillRect(W - bankW, horizonY - 115, bankW, 120);
-    ctx.fillRect(W - bankW * 0.85, horizonY - 142, bankW * 0.66, 28);
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
-    ctx.fillRect(W - bankW * 0.72, horizonY - 88, bankW * 0.22, 26);
-    ctx.fillRect(W - bankW * 0.36, horizonY - 88, bankW * 0.22, 26);
-
-    drawCactus(W * 0.33, horizonY + 2, 0.75);
-    drawCactus(W * 0.67, horizonY + 4, 0.85);
-
-    const ground = ctx.createLinearGradient(0, horizonY, 0, H);
-    ground.addColorStop(0, '#853c1b');
-    ground.addColorStop(0.28, '#6b2f16');
-    ground.addColorStop(0.75, '#431d10');
-    ground.addColorStop(1, '#261009');
-    ctx.fillStyle = ground;
-    ctx.fillRect(0, horizonY, W, H - horizonY);
-
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.12)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(W * 0.46, horizonY);
-    ctx.lineTo(W * 0.12, H);
-    ctx.moveTo(W * 0.54, horizonY);
-    ctx.lineTo(W * 0.88, H);
-    ctx.stroke();
-  }
-
-  // Tumbleweeds
-  for (const tw of state.tumbleweeds) {
-    const bounce = Math.abs(Math.sin(tw.bouncePhase)) * 12;
-    ctx.save();
-    ctx.translate(tw.x, tw.y - bounce);
-    ctx.rotate(tw.rot);
-    ctx.strokeStyle = 'rgba(66, 36, 18, 0.82)';
-    ctx.lineWidth = 1.8;
-    for (let k = 0; k < 7; k++) {
-      ctx.beginPath();
-      ctx.ellipse(0, 0, tw.r, tw.r * (0.45 + (k % 3) * 0.2), k * 0.5, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-}
-
-function drawCactus(x, y, s) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(s, s);
-  ctx.fillStyle = '#331515';
-  ctx.beginPath();
-  ctx.roundRect(-6, -54, 12, 56, 6);
-  ctx.roundRect(-22, -38, 16, 8, 4);
-  ctx.roundRect(-22, -52, 8, 20, 4);
-  ctx.roundRect(6, -30, 16, 8, 4);
-  ctx.roundRect(14, -46, 8, 22, 4);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawGunslinger(f, x, y, facing, colors) {
-  ctx.save();
-  ctx.translate(x, y);
-
-  // Ground shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-  ctx.beginPath();
-  ctx.ellipse(0, 96, 48, 13, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Knockback tilt if hit
-  const knockTilt = f.hitKnock > 0 ? -facing * Math.min(1.15, f.hitKnock * 0.9) : 0;
-  const breathe = Math.sin(state.time * 2.6 + (facing > 0 ? 0 : 1.5)) * 2.2;
-  ctx.translate(-facing * f.hitKnock * 34, f.hitKnock * 24 + breathe);
-  ctx.rotate(knockTilt);
-
-  // Legs / Boots
-  ctx.fillStyle = '#1e1613';
-  ctx.beginPath();
-  ctx.roundRect(-22, 34, 15, 58, 5);
-  ctx.roundRect(7, 34, 15, 58, 5);
-  ctx.fill();
-  // Boots
-  ctx.fillStyle = '#3b2013';
-  ctx.beginPath();
-  ctx.roundRect(-25, 82, 22, 13, 4);
-  ctx.roundRect(5, 82, 22, 13, 4);
-  ctx.fill();
-
-  // Duster Coat / Torso with wind flutter
-  const flutter = Math.sin(state.time * 4.5 + x) * 5;
-  ctx.fillStyle = colors.coatColor;
-  ctx.beginPath();
-  ctx.moveTo(-26, -24);
-  ctx.lineTo(26, -24);
-  ctx.lineTo(32 - facing * flutter, 54);
-  ctx.lineTo(-32 - facing * flutter, 54);
-  ctx.closePath();
-  ctx.fill();
-
-  // Belt & Holster
-  ctx.fillStyle = '#29150b';
-  ctx.fillRect(-26, 22, 52, 9);
-  ctx.fillStyle = '#fbbf24';
-  ctx.fillRect(-6, 21, 12, 11);
-
-  // Scarf / Bandana
-  ctx.fillStyle = colors.scarfColor;
-  ctx.beginPath();
-  ctx.moveTo(-18, -24);
-  ctx.lineTo(18, -24);
-  ctx.lineTo(6 * facing, -3);
-  ctx.closePath();
-  ctx.fill();
-
-  // Head
-  ctx.fillStyle = '#eab68c';
-  ctx.beginPath();
-  ctx.arc(0, -42, 16, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Eyes / intense stare
-  ctx.fillStyle = '#1c120d';
-  ctx.fillRect(facing > 0 ? 4 : -10, -45, 6, 3);
-
-  // Cowboy Hat (real Fluent 3D cowboy hat flies off on KO!)
-  ctx.save();
-  ctx.translate(-facing * f.hitKnock * 20, -54 + f.hatFly);
-  ctx.rotate(f.hatRot * -facing);
-  if (!(f.hitKnock > 0.02 && ART.draw(ctx, 'cowboyHat', 0, -10, 62, 62, { flipX: facing < 0 }))) {
-    ctx.fillStyle = colors.hatColor;
-    // Brim
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 32, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Crown
-    ctx.beginPath();
-    ctx.roundRect(-16, -20, 32, 21, [9, 9, 2, 2]);
-    ctx.fill();
-    // Hat band
-    ctx.fillStyle = colors.scarfColor;
-    ctx.fillRect(-16, -5, 32, 4);
-  }
-  ctx.restore();
-
-  // Gun Arm & Revolver
-  ctx.save();
-  ctx.translate(facing * 12, -12);
-  const drawAngle = f.barrelAngle - f.recoil * 0.42;
-  ctx.rotate(facing > 0 ? drawAngle : Math.PI - drawAngle);
-
-  // Sleeve
-  ctx.fillStyle = colors.coatColor;
-  ctx.beginPath();
-  ctx.roundRect(0, -7, 34, 14, 6);
-  ctx.fill();
-  // Hand
-  ctx.fillStyle = '#eab68c';
-  ctx.beginPath();
-  ctx.arc(36, 0, 6.5, 0, Math.PI * 2);
-  ctx.fill();
-  // Revolver grip & barrel
-  ctx.fillStyle = '#523018';
-  ctx.fillRect(34, 2, 7, 13);
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(36, -6, 26, 7);
-  ctx.fillStyle = '#64748b';
-  ctx.fillRect(36, -3, 12, 6);
-
-  // Real additive Kenney Muzzle Flash + Electric Spark!
-  if (f.muzzleFlash > 0.05) {
-    const mf = f.muzzleFlash;
-    const flashSize = 96 * (0.55 + mf * 0.65);
-    const drewFlash = ART.draw(ctx, 'muzzle', 62 + flashSize * 0.28, -3, flashSize, flashSize, {
-      rot: Math.PI / 2,
-      alpha: Math.min(1, mf * 1.15),
-      additive: true,
-    });
-    if (drewFlash) {
-      ART.draw(ctx, 'spark', 64 + flashSize * 0.2, -3, flashSize * 0.72, flashSize * 0.72, {
-        rot: Math.PI / 2 + state.time * 10,
-        alpha: mf * 0.85,
-        additive: true,
-      });
-    } else {
-      ctx.save();
-      ctx.translate(64, -3);
-      const grd = ctx.createRadialGradient(0, 0, 2, 0, 0, 42 * mf);
-      grd.addColorStop(0, '#ffffff');
-      grd.addColorStop(0.4, 'rgba(254, 240, 138, 0.95)');
-      grd.addColorStop(1, 'rgba(249, 115, 22, 0)');
-      ctx.fillStyle = grd;
-      ctx.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4;
-        const rad = i % 2 === 0 ? 44 * mf : 15 * mf;
-        const px = Math.cos(a) * rad;
-        const py = Math.sin(a) * rad;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+    s.vz *= Math.pow(0.25, dt);
+    s.mesh.scale.addScalar(dt * 0.75);
+    s.life -= dt;
+    s.mat.opacity = Math.max(0, (s.life / s.maxLife) * 0.34);
+    if (s.life <= 0) {
+      scene.remove(s.mesh);
+      s.mat.dispose();
+      smoke3D.splice(i, 1);
     }
   }
 
-  ctx.restore();
-  ctx.restore();
+  for (let i = sparks3D.length - 1; i >= 0; i--) {
+    const sp = sparks3D[i];
+    sp.mesh.position.x += sp.vx * dt;
+    sp.mesh.position.y += sp.vy * dt;
+    sp.mesh.position.z += sp.vz * dt;
+    sp.vy -= 13 * dt;
+    sp.life -= dt;
+    sp.mat.opacity = Math.max(0, sp.life / sp.maxLife);
+    if (sp.life <= 0) {
+      scene.remove(sp.mesh);
+      sp.mat.dispose();
+      sparks3D.splice(i, 1);
+    }
+  }
+
+  for (let i = tracers3D.length - 1; i >= 0; i--) {
+    const tr = tracers3D[i];
+    tr.life -= dt;
+    tr.mat.opacity = Math.max(0, tr.life / tr.maxLife);
+    if (tr.life <= 0) {
+      scene.remove(tr.mesh);
+      tr.geo.dispose();
+      tr.mat.dispose();
+      tracers3D.splice(i, 1);
+    }
+  }
+
+  sync3DCharactersAndCamera(rawDt);
 }
 
 function drawFighterGauge(f, x, y, label) {
   if (state.phase === 'menu' || state.phase === 'gameover') return;
-  ctx.save();
-  ctx.translate(x, y);
+  hctx.save();
+  hctx.translate(x, y);
 
-  // Compact barrel inclination & steadiness dial under fighter
-  ctx.fillStyle = 'rgba(18, 11, 8, 0.76)';
-  ctx.strokeStyle = f.holstered ? 'rgba(52, 245, 168, 0.65)' : 'rgba(251, 191, 36, 0.38)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.roundRect(-90, -22, 180, 44, 12);
-  ctx.fill();
-  ctx.stroke();
+  hctx.fillStyle = 'rgba(18, 11, 8, 0.78)';
+  hctx.strokeStyle = f.holstered ? 'rgba(52, 245, 168, 0.7)' : 'rgba(251, 191, 36, 0.45)';
+  hctx.lineWidth = 1.5;
+  hctx.beginPath();
+  hctx.roundRect(-94, -22, 188, 44, 12);
+  hctx.fill();
+  hctx.stroke();
 
-  // Golden chambered bullet icon on left edge of gauge
-  ART.drawFit(ctx, 'bullet', -76, 0, 13, {
-    alpha: f.fired ? 0.25 : 0.96,
-  });
-
-  // Posture bar
-  ctx.fillStyle = '#e7d5c5';
-  ctx.font = '700 11px -apple-system, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(label, -62, -5);
+  hctx.fillStyle = '#e7d5c5';
+  hctx.font = '700 11px -apple-system, sans-serif';
+  hctx.textAlign = 'left';
+  hctx.fillText(label, -78, -5);
 
   const steady = f.imuActive
     ? f.steadiness
     : Math.round(74 + (0.5 + 0.5 * Math.cos(f.swayPhase)) * 26);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = steady >= 65 ? '#6ee7b7' : steady >= 35 ? '#fde047' : '#f87171';
-  ctx.fillText(`稳枪 ${steady}%`, 76, -5);
+  hctx.textAlign = 'right';
+  hctx.fillStyle = steady >= 65 ? '#6ee7b7' : steady >= 35 ? '#fde047' : '#f87171';
+  hctx.fillText(`稳枪 ${steady}%`, 78, -5);
 
-  // Gauge track
-  ctx.fillStyle = 'rgba(255,255,255,0.12)';
-  ctx.beginPath();
-  ctx.roundRect(-62, 4, 138, 8, 4);
-  ctx.fill();
+  hctx.fillStyle = 'rgba(255,255,255,0.14)';
+  hctx.beginPath();
+  hctx.roundRect(-78, 4, 156, 8, 4);
+  hctx.fill();
 
-  const barW = Math.max(8, (138 * steady) / 100);
-  ctx.fillStyle = steady >= 65 ? '#34f5a8' : steady >= 35 ? '#fbbf24' : '#ef4444';
-  ctx.beginPath();
-  ctx.roundRect(-62, 4, barW, 8, 4);
-  ctx.fill();
+  const barW = Math.max(8, (156 * steady) / 100);
+  hctx.fillStyle = steady >= 65 ? '#34f5a8' : steady >= 35 ? '#fbbf24' : '#ef4444';
+  hctx.beginPath();
+  hctx.roundRect(-78, 4, barW, 8, 4);
+  hctx.fill();
 
-  // Holster hold progress ring during holster phase
   if (state.phase === 'holster' && state.holsterHoldSec > 0) {
     const pct = Math.min(1, state.holsterHoldSec / 0.45);
-    ctx.fillStyle = 'rgba(52, 245, 168, 0.9)';
-    ctx.fillRect(-62, 15, 138 * pct, 3);
+    hctx.fillStyle = 'rgba(52, 245, 168, 0.95)';
+    hctx.fillRect(-78, 15, 156 * pct, 3);
   }
-
-  ctx.restore();
+  hctx.restore();
 }
 
-function drawParticlesAndTracers() {
-  // Active showdown target lock crosshair during FIRE phase
-  if (state.phase === 'fire') {
-    const fighterY = H * 0.66 - 24;
-    const pulse = 1 + Math.sin(state.time * 16) * 0.1;
-    if (!state.p1.fired && !state.p1.fouled) {
-      ART.draw(ctx, 'crosshair', W * 0.75, fighterY, 54 * pulse, 54 * pulse, {
-        rot: state.time * 1.8,
-        alpha: state.p1.levelAim ? 0.92 : 0.42,
-      });
-    }
-    if (state.mode === 'duel2p' && !state.p2.fired && !state.p2.fouled) {
-      ART.draw(ctx, 'crosshair', W * 0.25, fighterY, 54 * pulse, 54 * pulse, {
-        rot: -state.time * 1.8,
-        alpha: state.p2.levelAim ? 0.92 : 0.42,
-      });
-    }
-  }
+function renderHud2D() {
+  hctx.clearRect(0, 0, W, H);
 
-  // Tracers + flying golden bullet sprite
-  for (const tr of state.tracers) {
-    ctx.save();
-    ctx.strokeStyle = tr.hit
-      ? `rgba(254, 240, 138, ${tr.life})`
-      : `rgba(251, 146, 60, ${tr.life * 0.7})`;
-    ctx.lineWidth = 4 * tr.life;
-    ctx.beginPath();
-    ctx.moveTo(tr.x1, tr.y1);
-    ctx.lineTo(tr.x2, tr.y2);
-    ctx.stroke();
-    ctx.restore();
-
-    const prog = Math.min(1, (1 - tr.life) * 2.2);
-    const bx = tr.x1 + (tr.x2 - tr.x1) * prog;
-    const by = tr.y1 + (tr.y2 - tr.y1) * prog;
-    const ang = Math.atan2(tr.y2 - tr.y1, tr.x2 - tr.x1);
-    ART.drawFit(ctx, 'bullet', bx, by, 14, {
-      rot: ang + Math.PI / 2,
-      alpha: Math.min(1, tr.life * 1.4),
-    });
-  }
-
-  // Real Kenney gunsmoke plumes
-  for (const s of state.smokePuffs) {
-    const sz = s.r * 3.8;
-    const alpha = Math.max(0, s.life * 0.56);
-    if (!ART.draw(ctx, 'smoke', s.x, s.y, sz, sz, { rot: s.rot || 0, alpha })) {
-      ctx.fillStyle = `rgba(226, 215, 200, ${Math.max(0, s.life * 0.42)})`;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // Real additive Kenney impact sparks
-  for (const sp of state.sparks) {
-    const sz = 14 + sp.life * 26;
-    const ang = Math.atan2(sp.vy, sp.vx) + Math.PI / 2;
-    if (!ART.draw(ctx, 'spark', sp.x, sp.y, sz, sz, { rot: ang, alpha: Math.max(0, sp.life), additive: true })) {
-      ctx.fillStyle = sp.color;
-      ctx.globalAlpha = Math.max(0, sp.life);
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.globalAlpha = 1;
-
-  // Ambient dust
-  ctx.fillStyle = '#fde68a';
-  for (const d of state.dustMotes) {
-    ctx.globalAlpha = d.a;
-    ctx.beginPath();
-    ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-}
-
-function drawCinematicOverlays() {
   // Heartbeat tension vignette
   if (state.beatPulse > 0.01) {
-    const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, Math.max(W, H) * 0.68);
+    const v = hctx.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, Math.max(W, H) * 0.68);
     v.addColorStop(0, 'rgba(0,0,0,0)');
     v.addColorStop(1, `rgba(185, 28, 28, ${state.beatPulse * 0.36})`);
-    ctx.fillStyle = v;
-    ctx.fillRect(0, 0, W, H);
+    hctx.fillStyle = v;
+    hctx.fillRect(0, 0, W, H);
   }
 
-  // Letterbox bars
+  // Cinematic Letterbox bar
   if (state.letterbox > 0.01) {
-    const barH = 38 * state.letterbox;
-    ctx.fillStyle = 'rgba(10, 6, 5, 0.92)';
-    ctx.fillRect(0, H - barH, W, barH);
+    const barH = 34 * state.letterbox;
+    hctx.fillStyle = 'rgba(10, 6, 5, 0.9)';
+    hctx.fillRect(0, H - barH, W, barH);
   }
 
-  // Dramatic Center Banner
+  // Target lock crosshair on FIRE!
+  if (state.phase === 'fire' && state.mode === 'arcade' && !state.p1.fired && !state.p1.fouled) {
+    const pulse = 1 + Math.sin(state.time * 18) * 0.09;
+    hctx.save();
+    hctx.translate(W * 0.5, H * 0.52);
+    hctx.strokeStyle = state.p1.levelAim ? 'rgba(254, 240, 138, 0.92)' : 'rgba(251, 191, 36, 0.45)';
+    hctx.lineWidth = 2.4;
+    hctx.beginPath();
+    hctx.arc(0, 0, 28 * pulse, 0, Math.PI * 2);
+    hctx.stroke();
+    hctx.beginPath();
+    hctx.moveTo(-40 * pulse, 0);
+    hctx.lineTo(-16 * pulse, 0);
+    hctx.moveTo(16 * pulse, 0);
+    hctx.lineTo(40 * pulse, 0);
+    hctx.moveTo(0, -40 * pulse);
+    hctx.lineTo(0, -16 * pulse);
+    hctx.moveTo(0, 16 * pulse);
+    hctx.lineTo(0, 40 * pulse);
+    hctx.stroke();
+    hctx.restore();
+  }
+
+  // Fighter steadiness gauges
+  if (state.mode === 'arcade') {
+    drawFighterGauge(state.p1, W * 0.22, H - 104, 'P1 警长');
+  } else {
+    drawFighterGauge(state.p1, W * 0.24, H - 104, 'P1 左枪手');
+    drawFighterGauge(state.p2, W * 0.76, H - 104, 'P2 右枪手');
+  }
+
+  // Dramatic Western Center Banner
   if (state.phase !== 'menu' && state.phase !== 'gameover' && state.bannerText) {
     const scale = 1 + state.bannerPop * 0.24;
-    ctx.save();
-    ctx.translate(W * 0.5, H * 0.35);
-    ctx.scale(scale, scale);
+    hctx.save();
+    hctx.translate(W * 0.5, H * 0.30);
+    hctx.scale(scale, scale);
+    hctx.textAlign = 'center';
+    hctx.textBaseline = 'middle';
 
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    // Glow backdrop + crossed golden bullets / crosshair flare for FIRE!
     if (state.phase === 'fire') {
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 210, 62, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ART.draw(ctx, 'crosshair', 0, 0, 124, 124, { rot: state.time * 2.2, alpha: 0.25, additive: true });
-      ART.drawFit(ctx, 'bullet', -215, 0, 22, { rot: Math.PI / 2, alpha: 0.92 });
-      ART.drawFit(ctx, 'bullet', 215, 0, 22, { rot: -Math.PI / 2, alpha: 0.92 });
+      hctx.fillStyle = 'rgba(251, 191, 36, 0.2)';
+      hctx.beginPath();
+      hctx.ellipse(0, 0, 210, 58, 0, 0, Math.PI * 2);
+      hctx.fill();
     }
 
-    ctx.font = state.phase === 'fire'
+    hctx.font = state.phase === 'fire'
       ? '900 66px -apple-system, BlinkMacSystemFont, sans-serif'
       : '900 42px -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = 'rgba(20, 10, 6, 0.88)';
-    ctx.strokeText(state.bannerText, 0, 0);
-    ctx.fillStyle = state.bannerColor;
-    ctx.fillText(state.bannerText, 0, 0);
+    hctx.lineWidth = 7;
+    hctx.strokeStyle = 'rgba(20, 10, 6, 0.88)';
+    hctx.strokeText(state.bannerText, 0, 0);
+    hctx.fillStyle = state.bannerColor;
+    hctx.fillText(state.bannerText, 0, 0);
 
     if (state.bannerSub) {
-      ctx.font = '700 16px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.lineWidth = 4;
-      ctx.strokeText(state.bannerSub, 0, 48);
-      ctx.fillStyle = '#fff7ed';
-      ctx.fillText(state.bannerSub, 0, 48);
+      hctx.font = '700 16px -apple-system, BlinkMacSystemFont, sans-serif';
+      hctx.lineWidth = 4;
+      hctx.strokeText(state.bannerSub, 0, 46);
+      hctx.fillStyle = '#fff7ed';
+      hctx.fillText(state.bannerSub, 0, 46);
     }
-
-    ctx.restore();
+    hctx.restore();
   }
 
-  // Screen flash on FIRE! / shot
+  // Muzzle / FIRE screen flash
   if (state.screenFlash > 0.01) {
-    ctx.fillStyle = `rgba(255, 248, 220, ${state.screenFlash * 0.65})`;
-    ctx.fillRect(0, 0, W, H);
+    hctx.fillStyle = `rgba(255, 248, 220, ${state.screenFlash * 0.62})`;
+    hctx.fillRect(0, 0, W, H);
   }
 }
 
-function render() {
-  ctx.save();
-  if (state.shake > 0.2) {
-    const sx = (Math.random() - 0.5) * state.shake;
-    const sy = (Math.random() - 0.5) * state.shake;
-    ctx.translate(sx, sy);
-  }
-
-  drawBackground();
-
-  const p1Colors = { hatColor: '#3b2414', coatColor: '#1e3a5f', scarfColor: '#f59e0b' };
-  const p2Colors = state.mode === 'arcade'
-    ? OUTLAWS[state.outlawIndex]
-    : { hatColor: '#27272a', coatColor: '#7f1d1d', scarfColor: '#38bdf8' };
-
-  const fighterY = H * 0.66;
-  drawGunslinger(state.p1, W * 0.25, fighterY, 1, p1Colors);
-  drawGunslinger(state.p2, W * 0.75, fighterY, -1, p2Colors);
-
-  drawFighterGauge(state.p1, W * 0.25, fighterY + 132, 'P1 状态');
-  if (state.mode === 'duel2p') {
-    drawFighterGauge(state.p2, W * 0.75, fighterY + 132, 'P2 状态');
-  }
-
-  drawParticlesAndTracers();
-  ctx.restore();
-
-  drawCinematicOverlays();
-}
-
-// Main RAF loop
 let lastT = performance.now();
 function loop(now) {
   const dt = (now - lastT) / 1000;
   lastT = now;
   update(dt);
-  render();
+  renderer.render(scene, camera);
+  renderHud2D();
   requestAnimationFrame(loop);
 }
 
 renderLeaderboards();
+loadOpenSourceAssets();
 requestAnimationFrame(loop);

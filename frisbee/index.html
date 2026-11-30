@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>海滨极限飞盘 · VoiceStick</title>
+  <title>海滨极限飞盘 3D · VoiceStick PBR</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="frisbee-hud-canvas"></canvas>
+    <div id="frisbee-loading" class="frisbee-loading-pill">🥏 正在载入 3D 热带海滨与开源椰树飞鸟模型…</div>
   </div>
 
   <!-- Top-left Score & Throw HUD -->
@@ -44,10 +54,10 @@
   <!-- Start / End Overlay -->
   <div class="vs-overlay" id="start-overlay">
     <div class="vs-card">
-      <div class="frisbee-kicker">VOICESTICK COASTAL SKY FRISBEE</div>
+      <div class="frisbee-kicker">3D TROPICAL COASTAL SKY FRISBEE · PBR</div>
       <h1 id="overlay-title">🥏 海滨极限飞盘</h1>
       <p id="overlay-desc">
-        10 轮海滨极限飞盘挑战！看准风向筒，甩出完美气动弧线穿越空中发光光环，
+        10 轮 3D 热带海滨极限飞盘挑战！看准 3D 风向筒与海风气流，甩出完美气动弧线穿越空中发光 3D 光环，
         并精准落入远方<strong>沙滩萌犬接盘区</strong>赢取巨额加分！
       </p>
       <div class="frisbee-guide">

@@ -3,13 +3,23 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>重力迷宫滚球 · Tilt Labyrinth</title>
+  <title>3D 重力迷宫滚球 · Tilt Labyrinth 3D PBR</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="maze-hud-canvas"></canvas>
+    <div id="maze-loading" class="maze-loading-pill">🪵 正在载入 3D 实木迷宫与 PBR 光照…</div>
   </div>
 
   <!-- Live HUD -->
@@ -55,10 +65,10 @@
   <!-- Start / Level Select Overlay -->
   <div class="vs-overlay" id="start-overlay">
     <div class="vs-card maze-card">
-      <div class="card-kicker">ZERO-DRIFT GRAVITY PHYSICS · 6 HANDCRAFTED BOARDS</div>
+      <div class="card-kicker">3D PBR MECHANICAL LABYRINTH · 6 HANDCRAFTED BOARDS</div>
       <h1>重力迷宫滚球</h1>
       <p>
-        100% 零漂移 <strong>Roll / Pitch</strong> 重力倾角操控 3D 质感棋盘，引导金属钢珠越过陷阱孔、弹力桩、移动激光与加速带，收集星星并冲入终点漩涡！
+        100% 零漂移 <strong>Roll / Pitch</strong> 重力倾角真实翻转 3D 实木机械迷宫，引导镜面镀铬钢珠越过实体陷阱孔、黄铜弹力桩、移动激光与加速带，收集 3D 金星冲入终点漩涡！
       </p>
       <div class="controls-grid">
         <div class="ctrl-item"><strong>StickS3 体感</strong><span>倾斜滚球 · 语音键小跳 · 侧键急刹</span></div>

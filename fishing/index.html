@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>体感垂钓大师 · VoiceStick</title>
+  <title>3D 体感垂钓大师 · Master Fishing 3D PBR</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="fish-hud-canvas"></canvas>
+    <div id="fishing-loading" class="fish-loading-pill">🎣 正在载入 3D 开源钓具、海湾木栈道与灵动鱼群…</div>
   </div>
 
   <!-- Top-left gameplay HUD -->
@@ -43,9 +53,9 @@
   <!-- Encyclopedia Modal -->
   <div class="vs-overlay" id="dex-overlay" hidden>
     <div class="vs-card fish-dex-card">
-      <div class="fish-kicker">MASTER FISHING ENCYCLOPEDIA</div>
+      <div class="fish-kicker">MASTER FISHING 3D ENCYCLOPEDIA</div>
       <h2>📖 海岸鱼类图鉴与体重纪录</h2>
-      <p class="dex-sub">抛得越远，深水区稀有大鱼出现概率越高！</p>
+      <p class="dex-sub">抛得越远，深蓝海域稀有大鱼出现概率越高！</p>
       <div class="dex-grid" id="dex-grid"></div>
       <button class="vs-primary-btn" id="btn-close-dex" type="button">返回垂钓</button>
     </div>
@@ -55,7 +65,7 @@
   <div class="vs-overlay" id="catch-overlay" hidden>
     <div class="vs-card fish-catch-card">
       <div class="catch-rarity" id="catch-rarity">RARE CATCH</div>
-      <canvas id="catch-preview" width="260" height="120"></canvas>
+      <canvas id="catch-preview" width="280" height="140"></canvas>
       <h1 id="catch-name">锦鲤</h1>
       <div class="catch-stats">
         <div class="catch-pill"><span>体重</span><strong id="catch-weight">3.42 kg</strong></div>
@@ -70,10 +80,10 @@
   <!-- Start / End Overlay -->
   <div class="vs-overlay" id="start-overlay">
     <div class="vs-card">
-      <div class="fish-kicker">VOICESTICK 6-AXIS MOTION FISHING</div>
+      <div class="fish-kicker">VOICESTICK 3D PBR · 6-AXIS MOTION FISHING</div>
       <h1 id="overlay-title">🎣 体感垂钓大师</h1>
       <p id="overlay-desc">
-        四段真实体感垂钓：<strong>按住语音键甩杆抛钩</strong> → 静候浮漂下沉 →
+        四段真实 3D 体感海钓：<strong>按住语音键甩杆抛钩</strong> → 静候 3D 浮漂下沉 →
         <strong>咬钩瞬间上扬提竿</strong> → <strong>手腕画圈摇轮收线 + 左右倾角控张力遛鱼</strong>！
       </p>
       <div class="vs-pill-group" id="mode-group">

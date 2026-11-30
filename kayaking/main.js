@@ -1,25 +1,56 @@
-// 激流体感皮划艇 (Rapid Kayaking — Dual / Single StickS3 + Keyboard)
-// Authentic kayak yaw-thrust physics, whitewater canyon rapids, slalom gates, boulders, whirlpools.
+// 3D 激流体感皮划艇 (Rapid Kayaking 3D PBR — 100% Open-Source 3D Models & Poly Haven PBR)
+// Authentic kayak yaw-thrust physics, dual/single StickS3 & keyboard controls, slalom gates,
+// foaming alpine whitewater rapids, 3D boat-small + dipping paddles, boulders & pine forests.
 
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { VoiceStickGameShell } from '../shared/game-shell.js';
-import { SpriteBank } from '../shared/sprite-loader.js';
 
-const ART = new SpriteBank('../assets/').load({
-  waterDeep: 'kenney/ice/iceWaterDeep.png',
-  watercraft: 'kenney/watercraft/watercraftPack_001_0.png',
-  rock0: 'kenney/racing/rock1.png',
-  rock1: 'kenney/racing/rock2.png',
-  rock2: 'kenney/racing/rock3.png',
-  foliage0: 'kenney/foliage/foliagePack_leaves_001.png',
-  foliage1: 'kenney/foliage/foliagePack_leaves_003.png',
-  foliage2: 'kenney/foliage/foliagePack_leaves_005.png',
-  foliage3: 'kenney/foliage/foliagePack_leaves_007.png',
-  splash: 'kenney/particles/smoke_01.png',
-  ripple: 'kenney/particles/circle_02.png',
+// ==================== VERIFIED OPEN-SOURCE 3D ASSET CDNS ====================
+
+const PH_CDN = 'https://dl.polyhaven.org/file/ph-assets';
+const PH_BIN_RES = {
+  dartboard: '8k', antique_katana_01: '8k', antique_estoc: '8k',
+  Lantern_01: '4k', brass_diya_lantern: '8k', WoodenTable_01: '4k',
+  WoodenChair_01: '4k', bar_chair_round_01: '4k', Barrel_01: '8k',
+  Barrel_02: '8k', boulder_01: '8k', coast_rocks_01: '8k',
+  coastal_cliff_01: '8k', namaqualand_cliff_01: '8k', service_pistol: '4k',
+  wooden_military_crate: '4k', Ukulele_01: '4k', chinese_tea_table: '8k',
+  chinese_armchair: '8k', CoffeeTable_01: '4k',
+};
+const QUAT_CDN = 'https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb';
+const PMNDRS_CDN = 'https://cdn.jsdelivr.net/gh/pmndrs/market-assets@main/files/models';
+const THREE_GLB_CDN = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/models/gltf';
+
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('../shared/draco/');
+dracoLoader.preload();
+
+const phManager = new THREE.LoadingManager();
+phManager.setURLModifier((url) => {
+  const texMatch = url.match(/\/Models\/gltf\/1k\/([^/]+)\/textures\/(.+)$/);
+  if (texMatch) return `${PH_CDN}/Models/jpg/1k/${texMatch[1]}/${texMatch[2]}`;
+  const binMatch = url.match(/\/Models\/gltf\/1k\/([^/]+)\/([^/]+\.bin)$/);
+  if (binMatch && PH_BIN_RES[binMatch[1]]) {
+    return `${PH_CDN}/Models/gltf/${PH_BIN_RES[binMatch[1]]}/${binMatch[1]}/${binMatch[2]}`;
+  }
+  return url;
 });
+const gltfLoader = new GLTFLoader(phManager);
+gltfLoader.setCrossOrigin('anonymous');
+gltfLoader.setDRACOLoader(dracoLoader);
+
+const texLoader = new THREE.TextureLoader();
+texLoader.setCrossOrigin('anonymous');
+
+// ==================== CONSTANTS & COURSE DEFINITIONS ====================
 
 const LB_KEY = 'vs_kayak_lb_v1';
-const PX_PER_M = 8; // 1 meter = 8 world px
+const PX_PER_M = 8;      // 1 meter = 8 world px (preserves 100% original physics scale)
+const WORLD_SCALE = 0.125; // 1 px = 0.125 Three.js meters (1m = 1 Three.js unit!)
 
 const COURSES = {
   valley: {
@@ -39,10 +70,11 @@ const COURSES = {
     chuteCount: 5,
     goldTime: 36.0,
     silverTime: 46.0,
-    waterTop: '#0d5c63',
-    waterMid: '#0e7490',
-    bankColor: '#1f4d3a',
-    rockColor: '#4b5563',
+    waterColor: 0x0d8a88,
+    waterDeep: 0x064e56,
+    bankTint: 0xb7d4a5,
+    cliffTint: 0x9aa9b2,
+    fogColor: 0xb8dce8,
   },
   gorge: {
     id: 'gorge',
@@ -61,10 +93,11 @@ const COURSES = {
     chuteCount: 7,
     goldTime: 44.0,
     silverTime: 56.0,
-    waterTop: '#0c4a6e',
-    waterMid: '#0284c7',
-    bankColor: '#374151',
-    rockColor: '#52525b',
+    waterColor: 0x0b7db5,
+    waterDeep: 0x083d63,
+    bankTint: 0xa4baa0,
+    cliffTint: 0x8b98a8,
+    fogColor: 0xb4d4e8,
   },
   devil: {
     id: 'devil',
@@ -83,16 +116,16 @@ const COURSES = {
     chuteCount: 9,
     goldTime: 52.0,
     silverTime: 66.0,
-    waterTop: '#164e63',
-    waterMid: '#0369a1',
-    bankColor: '#3f2e26',
-    rockColor: '#44403c',
+    waterColor: 0x0c6b96,
+    waterDeep: 0x082f4e,
+    bankTint: 0x9ca996,
+    cliffTint: 0x7e838c,
+    fogColor: 0xa9cadc,
   },
 };
 
 const COURSE_ORDER = ['valley', 'gorge', 'devil'];
 
-// Deterministic PRNG for consistent fair courses
 function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
@@ -104,9 +137,13 @@ function mulberry32(seed) {
   };
 }
 
-// DOM
-const canvas = document.getElementById('game-canvas');
-const ctx = canvas.getContext('2d');
+// ==================== DOM REFS (100% PRESERVED) ====================
+
+const glCanvas = document.getElementById('game-canvas');
+const hudCanvas = document.getElementById('hud-canvas');
+const hctx = hudCanvas.getContext('2d');
+const loadingPill = document.getElementById('kayaking-loading');
+
 const hudEl = document.getElementById('ky-hud');
 const startOverlay = document.getElementById('start-overlay');
 const endOverlay = document.getElementById('end-overlay');
@@ -140,23 +177,8 @@ const endTitle = document.getElementById('end-title');
 const endSubtitle = document.getElementById('end-subtitle');
 const endStats = document.getElementById('end-stats');
 
-// HiDPI Canvas
-let W = window.innerWidth;
-let H = window.innerHeight;
-let DPR = Math.min(window.devicePixelRatio || 1, 2);
+// ==================== LEADERBOARD STORAGE ====================
 
-function resize() {
-  W = window.innerWidth;
-  H = window.innerHeight;
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(W * DPR);
-  canvas.height = Math.round(H * DPR);
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-}
-window.addEventListener('resize', resize);
-resize();
-
-// Leaderboard storage per course
 function loadAllLeaderboards() {
   try {
     const raw = JSON.parse(localStorage.getItem(LB_KEY) || '{}');
@@ -201,7 +223,8 @@ function renderLeaderboards(courseId) {
   endLbList.innerHTML = html;
 }
 
-// River geometry functions
+// ==================== RIVER GEOMETRY & COURSE GENERATION ====================
+
 function riverCenterX(course, distPx) {
   const f = course.curveFreq;
   return (
@@ -220,7 +243,27 @@ function riverHalfW(course, distPx) {
   return course.baseHalfW + Math.sin(distPx * 0.0014 + course.seed) * 32;
 }
 
-// Build course entities (gates, rocks, whirlpools, boost chutes, bank trees)
+function canyonHeightAt(course, wxPx, wdPx) {
+  const cx = riverCenterX(course, wdPx);
+  const hw = riverHalfW(course, wdPx);
+  const distFromBankM = (Math.abs(wxPx - cx) - hw) * WORLD_SCALE;
+  if (distFromBankM <= 0) return -1.5;
+  const distM = wdPx * WORLD_SCALE;
+  const sideSign = wxPx >= cx ? 1 : -1;
+  const undul =
+    Math.sin(distM * 0.028 + sideSign * 1.4) * 3.2 +
+    Math.cos(distM * 0.067 - sideSign * 2.1) * 1.6;
+  if (distFromBankM < 6) {
+    return 0.4 + (distFromBankM / 6) * 2.8 + undul * 0.15;
+  }
+  if (distFromBankM < 24) {
+    const t = (distFromBankM - 6) / 18;
+    return 3.2 + t * 11.5 + undul * (0.4 + t * 0.6);
+  }
+  const t = Math.min(1, (distFromBankM - 24) / 75);
+  return 14.7 + Math.pow(t, 1.2) * 58 + undul * (1.2 + t * 2.8);
+}
+
 function generateCourseWorld(course) {
   const rand = mulberry32(course.seed);
   const lengthPx = course.lengthM * PX_PER_M;
@@ -230,7 +273,7 @@ function generateCourseWorld(course) {
   const chutes = [];
   const trees = [];
 
-  // Slalom Gates evenly spaced from 480px to lengthPx - 420px
+  // Slalom Gates evenly spaced from 520px to lengthPx - 430px
   const span = lengthPx - 950;
   for (let i = 0; i < course.gateCount; i++) {
     const d = 520 + (span * (i + 0.5)) / course.gateCount;
@@ -246,12 +289,12 @@ function generateCourseWorld(course) {
       x: cx + off,
       halfW: gateW * 0.5,
       isRed,
-      status: 'pending', // 'pending' | 'cleared' | 'missed'
+      status: 'pending',
       flash: 0,
+      mesh: null,
     });
   }
 
-  // Helper to ensure obstacle doesn't block a gate opening
   const nearGate = (x, d, pad) =>
     gates.some((g) => Math.abs(g.d - d) < 130 && Math.abs(g.x - x) < g.halfW + pad);
 
@@ -261,7 +304,7 @@ function generateCourseWorld(course) {
     const cx = riverCenterX(course, d);
     const hw = riverHalfW(course, d);
     const x = cx + (rand() * 2 - 1) * (hw * 0.55);
-    chutes.push({ d, x, w: 68, h: 170 });
+    chutes.push({ d, x, w: 68, h: 170, mesh: null, chevrons: null });
   }
 
   // Whirlpools
@@ -277,13 +320,14 @@ function generateCourseWorld(course) {
         r: 48 + rand() * 18,
         dir: rand() < 0.5 ? 1 : -1,
         phase: rand() * Math.PI * 2,
+        mesh: null,
       });
     }
   }
 
   // Foaming Rocks / Boulders
   for (let i = 0; i < course.rockCount; i++) {
-    const d = 380 + rand() * (lengthPx - 680);
+    const d = 340 + rand() * (lengthPx - 640);
     const cx = riverCenterX(course, d);
     const hw = riverHalfW(course, d);
     const r = 18 + rand() * 22;
@@ -295,52 +339,61 @@ function generateCourseWorld(course) {
       x,
       r,
       rot: rand() * Math.PI * 2,
-      sides: 6 + Math.floor(rand() * 3),
-      shape: Array.from({ length: 8 }, () => 0.78 + rand() * 0.32),
+      variant: i % 3,
+      mesh: null,
+      foamRing: null,
+      modelStyle: null,
     });
   }
 
-  // Canyon Bank Pine Trees
-  for (let d = -200; d < lengthPx + 600; d += 58) {
+  // Lush Alpine Forest Banks (Pine & Birch trees + shoreline crag boulders)
+  for (let d = -260; d < lengthPx + 900; d += 86) {
     const cx = riverCenterX(course, d);
     const hw = riverHalfW(course, d);
     for (const side of [-1, 1]) {
       for (let k = 0; k < 2; k++) {
+        const offsetPx = hw + 44 + k * 76 + rand() * 58;
         trees.push({
-          d: d + (rand() - 0.5) * 35,
-          x: cx + side * (hw + 44 + k * 58 + rand() * 42),
-          r: 16 + rand() * 14,
-          shade: rand(),
+          d: d + (rand() - 0.5) * 44,
+          x: cx + side * offsetPx,
+          scale: 8.8 + rand() * 7.5 + k * 2.5,
+          rot: rand() * Math.PI * 2,
+          kind: rand() < 0.28 ? 'birch' : rand() < 0.65 ? 'pine1' : 'pine2',
+          isShoreRock: k === 0 && rand() < 0.24,
+          mesh: null,
+          modelStyle: null,
         });
       }
     }
   }
 
-  return { lengthPx, gates, rocks, whirlpools, chutes, trees };
+  return { lengthPx, gates, rocks, whirlpools, chutes, trees, finishMesh: null };
 }
 
-// Game State
+// ==================== GAME STATE ====================
+
 const state = {
   courseId: 'valley',
-  ctrlPref: 'auto', // 'auto' | 'dual' | 'single'
+  ctrlPref: 'auto',
   phase: 'menu', // 'menu' | 'countdown' | 'racing' | 'finished'
   countdown: 3,
   world: null,
-  // Boat kinematics
   boat: {
     x: 0,
     d: 0,
     vx: 0,
     vd: 0,
-    heading: 0, // 0 = straight downstream, + = right, - = left
+    heading: 0,
     omega: 0,
-    leftAnim: 0, // 0..1 paddle dip animation
+    leftAnim: 0,
     rightAnim: 0,
     doubleAnim: 0,
     leftMeter: 0,
     rightMeter: 0,
     hitFlash: 0,
     surgeTimer: 0,
+    visualRoll: 0,
+    visualPitch: 0,
   },
   camX: 0,
   camD: 0,
@@ -354,15 +407,10 @@ const state = {
   maxCombo: 0,
   strokeCount: 0,
   rockHits: 0,
-  // Particles & UI feedback
-  wake: [],
-  splashes: [],
-  ripples: [],
   floaters: [],
   confetti: [],
   shake: 0,
   time: 0,
-  // IMU paddle stroke detectors
   imu: {
     leftArmed: true,
     rightArmed: true,
@@ -377,7 +425,6 @@ const state = {
     leftActive: false,
     rightActive: false,
   },
-  // Keyboard hold repeat timers
   keyState: {
     leftDown: false,
     rightDown: false,
@@ -403,10 +450,11 @@ function updateCtrlBadge() {
   else hudCtrlModeEl.textContent = '⌨️ 键盘 A / D / W';
 }
 
-// VoiceStick Shell
+// ==================== VOICESTICK SHELL ====================
+
 const shell = new VoiceStickGameShell({
-  title: '激流体感皮划艇',
-  subtitle: 'RAPID KAYAKING',
+  title: '3D 激流体感皮划艇',
+  subtitle: 'RAPID KAYAKING 3D PBR',
   roles: ['leftHand', 'rightHand'],
   accent: '#14b8a6',
   controlsHint: '左桨→船头右转 · 右桨→船头左转 · 双桨→直线冲刺 | 键盘：A/← 左桨 · D/→ 右桨 · W/Space 双桨 · R 校准',
@@ -426,8 +474,7 @@ const shell = new VoiceStickGameShell({
         startRace();
       }
     } else if (button === 'secondary' && action === 'down') {
-      // Side button: stabilize bow & recenter orientation
-      if (state.boat) state.boat.angVel *= 0.25;
+      if (state.boat) state.boat.omega *= 0.25;
       shell.recenter();
     }
   },
@@ -436,6 +483,1239 @@ const shell = new VoiceStickGameShell({
   },
 });
 
+// ==================== THREE.JS PBR SCENE & RENDERER ====================
+
+let viewW = window.innerWidth;
+let viewH = window.innerHeight;
+
+const renderer = new THREE.WebGLRenderer({
+  canvas: glCanvas,
+  antialias: true,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(viewW, viewH, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8bc9e8);
+scene.fog = new THREE.FogExp2(0xb8dce8, 0.0022);
+
+const camera = new THREE.PerspectiveCamera(58, viewW / viewH, 0.4, 950);
+scene.add(camera);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+pmrem.compileEquirectangularShader();
+
+// Sunlit Alpine Lighting
+const hemiLight = new THREE.HemisphereLight(0xeef8ff, 0x265947, 1.15);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xfff5de, 2.75);
+sunLight.position.set(55, 95, -45);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.camera.near = 6;
+sunLight.shadow.camera.far = 260;
+const shLim = 48;
+sunLight.shadow.camera.left = -shLim;
+sunLight.shadow.camera.right = shLim;
+sunLight.shadow.camera.top = shLim;
+sunLight.shadow.camera.bottom = -shLim;
+sunLight.shadow.bias = -0.0005;
+scene.add(sunLight);
+scene.add(sunLight.target);
+
+function resize() {
+  viewW = window.innerWidth;
+  viewH = window.innerHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(viewW, viewH, false);
+  camera.aspect = viewW / viewH;
+  camera.updateProjectionMatrix();
+
+  hudCanvas.width = Math.round(viewW * dpr);
+  hudCanvas.height = Math.round(viewH * dpr);
+  hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Instant Alpine Sky Dome Fallback (replaced once alps_field_1k.hdr arrives!)
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(840, 32, 20),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      topColor: { value: new THREE.Color(0x1f6bb8) },
+      midColor: { value: new THREE.Color(0x7ac3ea) },
+      horizonColor: { value: new THREE.Color(0xdcf2fb) },
+      sunDir: { value: new THREE.Vector3(0.45, 0.58, -0.68).normalize() },
+    },
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 topColor;
+      uniform vec3 midColor;
+      uniform vec3 horizonColor;
+      uniform vec3 sunDir;
+      varying vec3 vDir;
+      void main() {
+        float h = clamp(vDir.y, 0.0, 1.0);
+        vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.25, h));
+        col = mix(col, topColor, smoothstep(0.22, 0.78, h));
+        float sunAmt = max(dot(normalize(vDir), sunDir), 0.0);
+        col += vec3(1.0, 0.95, 0.80) * pow(sunAmt, 16.0) * 0.45;
+        col += vec3(1.0, 0.98, 0.92) * pow(sunAmt, 200.0) * 1.0;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  })
+);
+scene.add(skyDome);
+
+// ==================== PROCEDURAL PBR FALLBACK TEXTURES ====================
+
+function makeAlpineTerrainFallbackTex() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#5f7d53';
+  g.fillRect(0, 0, 512, 512);
+  const colors = ['#4b6b43', '#6f8f5b', '#7f8782', '#52684d', '#8e938a', '#3d5838'];
+  for (let i = 0; i < 3800; i++) {
+    g.fillStyle = colors[i % colors.length];
+    g.globalAlpha = 0.22 + (i % 5) * 0.06;
+    g.fillRect(Math.random() * 512, Math.random() * 512, 6 + Math.random() * 24, 6 + Math.random() * 24);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function makeWhitewaterTextures() {
+  // High-res 1024x1024 sunlit alpine emerald whitewater diffuse & foam map
+  const dc = document.createElement('canvas');
+  dc.width = 1024;
+  dc.height = 1024;
+  const dg = dc.getContext('2d');
+
+  // Rich emerald-jade alpine river channel with foamy whitewater shores
+  const baseGrad = dg.createLinearGradient(0, 0, 1024, 0);
+  baseGrad.addColorStop(0.0, '#e6fbff');
+  baseGrad.addColorStop(0.055, '#8ee4e3');
+  baseGrad.addColorStop(0.15, '#19a5a3');
+  baseGrad.addColorStop(0.32, '#0a7a85');
+  baseGrad.addColorStop(0.5, '#076273');
+  baseGrad.addColorStop(0.68, '#0a7a85');
+  baseGrad.addColorStop(0.85, '#19a5a3');
+  baseGrad.addColorStop(0.945, '#8ee4e3');
+  baseGrad.addColorStop(1.0, '#e6fbff');
+  dg.fillStyle = baseGrad;
+  dg.fillRect(0, 0, 1024, 1024);
+
+  // Subtle submerged riverbed current ribbons (dark emerald depth veins)
+  for (let i = 0; i < 90; i++) {
+    const x = 140 + Math.random() * 744;
+    const y = Math.random() * 1024;
+    const w = 14 + Math.random() * 44;
+    const h = 110 + Math.random() * 240;
+    const gDark = dg.createRadialGradient(x, y, 2, x, y, h * 0.5);
+    gDark.addColorStop(0, 'rgba(3, 52, 66, 0.24)');
+    gDark.addColorStop(1, 'rgba(3, 52, 66, 0)');
+    dg.fillStyle = gDark;
+    dg.beginPath();
+    dg.ellipse(x, y, w, h * 0.5, 0, 0, Math.PI * 2);
+    dg.fill();
+  }
+
+  // Fine feathery flowing whitewater rapids streaks (seamless vertical wrap)
+  for (let i = 0; i < 1100; i++) {
+    const u = Math.random();
+    const edgeBoost = Math.pow(Math.abs(u - 0.5) * 2, 2.8);
+    const x = u * 1024;
+    const y = Math.random() * 1024;
+    const len = 28 + Math.random() * 130;
+    const w = 1.2 + Math.random() * (3.2 + edgeBoost * 8.5);
+    const alpha = 0.08 + edgeBoost * 0.36 + Math.random() * 0.14;
+    const sg = dg.createLinearGradient(x, y, x, y + len);
+    sg.addColorStop(0, 'rgba(240, 253, 255, 0)');
+    sg.addColorStop(0.35, `rgba(240, 253, 255, ${alpha})`);
+    sg.addColorStop(0.7, `rgba(218, 250, 255, ${alpha * 0.7})`);
+    sg.addColorStop(1, 'rgba(240, 253, 255, 0)');
+    dg.fillStyle = sg;
+    dg.fillRect(x - w * 0.5, y, w, len);
+    if (y + len > 1024) {
+      dg.fillRect(x - w * 0.5, y - 1024, w, len);
+    }
+  }
+
+  // Soft aerated turbulent foam patches
+  for (let i = 0; i < 320; i++) {
+    const u = Math.random();
+    const edgeBoost = Math.pow(Math.abs(u - 0.5) * 2, 2.0);
+    const x = u * 1024;
+    const y = Math.random() * 1024;
+    const rx = 4 + Math.random() * (10 + edgeBoost * 18);
+    const ry = 12 + Math.random() * 34;
+    const g2 = dg.createRadialGradient(x, y, 1, x, y, ry);
+    g2.addColorStop(0, `rgba(245, 254, 255, ${0.18 + edgeBoost * 0.34})`);
+    g2.addColorStop(1, 'rgba(245, 254, 255, 0)');
+    dg.fillStyle = g2;
+    dg.beginPath();
+    dg.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    dg.fill();
+  }
+
+  const diffTex = new THREE.CanvasTexture(dc);
+  diffTex.wrapS = THREE.ClampToEdgeWrapping;
+  diffTex.wrapT = THREE.RepeatWrapping;
+  diffTex.colorSpace = THREE.SRGBColorSpace;
+  diffTex.anisotropy = 8;
+
+  // High-detail 512x512 multi-octave rippling wave normal map
+  const nc = document.createElement('canvas');
+  nc.width = 512;
+  nc.height = 512;
+  const ng = nc.getContext('2d');
+  const img = ng.createImageData(512, 512);
+  const d = img.data;
+  for (let y = 0; y < 512; y++) {
+    for (let x = 0; x < 512; x++) {
+      const u = (x / 512) * Math.PI * 2;
+      const v = (y / 512) * Math.PI * 2;
+      const dx =
+        Math.cos(u * 5 + v * 2) * 0.36 +
+        Math.cos(u * 11 - v * 6) * 0.24 +
+        Math.sin(u * 19 + v * 11) * 0.16 +
+        Math.cos(u * 31 - v * 17) * 0.09;
+      const dy =
+        Math.sin(v * 7 + u * 3) * 0.34 +
+        Math.cos(v * 13 - u * 5) * 0.24 +
+        Math.sin(v * 23 + u * 9) * 0.16 +
+        Math.sin(v * 37 - u * 15) * 0.09;
+      const nx = -dx * 0.55;
+      const ny = -dy * 0.55;
+      const nz = Math.sqrt(Math.max(0.01, 1 - nx * nx - ny * ny));
+      const idx = (y * 512 + x) * 4;
+      d[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      d[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      d[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      d[idx + 3] = 255;
+    }
+  }
+  ng.putImageData(img, 0, 0);
+  const normTex = new THREE.CanvasTexture(nc);
+  normTex.wrapS = normTex.wrapT = THREE.RepeatWrapping;
+  normTex.repeat.set(5, 14);
+  return { diffTex, normTex };
+}
+
+function makeGateStripeTex(primaryHex) {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 256;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 8; i++) {
+    g.fillStyle = i % 2 === 0 ? primaryHex : '#f8fafc';
+    g.fillRect(0, i * 32, 64, 32);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeCheckeredTex() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const g = c.getContext('2d');
+  const sq = 32;
+  for (let y = 0; y < 4; y++) {
+    for (let x = 0; x < 16; x++) {
+      g.fillStyle = (x + y) % 2 === 0 ? '#ffffff' : '#0f172a';
+      g.fillRect(x * sq, y * sq, sq, sq);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeSpraySoftTex() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+  grad.addColorStop(0.45, 'rgba(218,248,255,0.55)');
+  grad.addColorStop(1, 'rgba(218,248,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const spraySoftTex = makeSpraySoftTex();
+const { diffTex: waterDiffTex, normTex: waterNormTex } = makeWhitewaterTextures();
+const greenPoleTex = makeGateStripeTex('#10b981');
+const redPoleTex = makeGateStripeTex('#f43f5e');
+const checkeredTex = makeCheckeredTex();
+
+const canyonMat = new THREE.MeshStandardMaterial({
+  map: makeAlpineTerrainFallbackTex(),
+  vertexColors: true,
+  roughness: 0.9,
+  metalness: 0.03,
+});
+
+const riverMat = new THREE.MeshPhysicalMaterial({
+  map: waterDiffTex,
+  normalMap: waterNormTex,
+  normalScale: new THREE.Vector2(0.75, 0.75),
+  color: 0xbef8fa,
+  roughness: 0.16,
+  metalness: 0.08,
+  clearcoat: 0.85,
+  clearcoatRoughness: 0.12,
+  transparent: true,
+  opacity: 0.94,
+});
+
+// ==================== SCROLLING 3D ALPINE CANYON & FOAMING RIVER MESHES ====================
+
+const CANYON_SEGS = 60;
+const CANYON_STEP_M = 8.0; // covers 480m of canyon
+const CANYON_COLS = 15;    // left peaks -> left slope -> shore -> riverbed -> shore -> right slope -> right peaks
+
+const canyonGeo = new THREE.BufferGeometry();
+const canyonPos = new Float32Array((CANYON_SEGS + 1) * CANYON_COLS * 3);
+const canyonCol = new Float32Array((CANYON_SEGS + 1) * CANYON_COLS * 3);
+const canyonUvs = new Float32Array((CANYON_SEGS + 1) * CANYON_COLS * 2);
+const canyonIdx = [];
+for (let i = 0; i < CANYON_SEGS; i++) {
+  for (let j = 0; j < CANYON_COLS - 1; j++) {
+    const a = i * CANYON_COLS + j;
+    const b = a + 1;
+    const c = (i + 1) * CANYON_COLS + j;
+    const d = c + 1;
+    // CCW when viewed from +Y (i advances along -Z, j along +X) -> +Y normals!
+    canyonIdx.push(a, b, c, b, d, c);
+  }
+}
+canyonGeo.setAttribute('position', new THREE.BufferAttribute(canyonPos, 3));
+canyonGeo.setAttribute('color', new THREE.BufferAttribute(canyonCol, 3));
+canyonGeo.setAttribute('uv', new THREE.BufferAttribute(canyonUvs, 2));
+canyonGeo.setIndex(canyonIdx);
+const canyonMesh = new THREE.Mesh(canyonGeo, canyonMat);
+canyonMesh.receiveShadow = true;
+scene.add(canyonMesh);
+
+// Scrolling Animated Whitewater River Surface
+const RIVER_SEGS = 64;
+const RIVER_STEP_M = 7.2;
+const RIVER_COLS = 13;
+
+const riverGeo = new THREE.BufferGeometry();
+const riverPos = new Float32Array((RIVER_SEGS + 1) * RIVER_COLS * 3);
+const riverUvs = new Float32Array((RIVER_SEGS + 1) * RIVER_COLS * 2);
+const riverIdx = [];
+for (let i = 0; i < RIVER_SEGS; i++) {
+  for (let j = 0; j < RIVER_COLS - 1; j++) {
+    const a = i * RIVER_COLS + j;
+    const b = a + 1;
+    const c = (i + 1) * RIVER_COLS + j;
+    const d = c + 1;
+    riverIdx.push(a, b, c, b, d, c);
+  }
+}
+riverGeo.setAttribute('position', new THREE.BufferAttribute(riverPos, 3));
+riverGeo.setAttribute('uv', new THREE.BufferAttribute(riverUvs, 2));
+riverGeo.setIndex(riverIdx);
+const riverMesh = new THREE.Mesh(riverGeo, riverMat);
+riverMesh.receiveShadow = true;
+scene.add(riverMesh);
+
+let lastCanyonSlice = -999999;
+let lastCanyonCourse = null;
+
+function updateCanyonMesh(course, camDM) {
+  const baseSlice = Math.floor((camDM - 42) / CANYON_STEP_M);
+  if (baseSlice === lastCanyonSlice && lastCanyonCourse === course.id) return;
+  lastCanyonSlice = baseSlice;
+  lastCanyonCourse = course.id;
+
+  const colShore = new THREE.Color(0x9da8a6);
+  const colGrass = new THREE.Color(course.bankTint);
+  const colCliff = new THREE.Color(course.cliffTint);
+  const colSnow = new THREE.Color(0xeef6fa);
+  const colBed = new THREE.Color(course.waterDeep);
+  const tmpCol = new THREE.Color();
+
+  // Bank offsets beyond riverHalfW (in meters): negative = inside channel, positive = outside bank
+  const offsets = [
+    { side: -1, extra: 130, yBase: 76, kind: 'peak' },
+    { side: -1, extra: 78, yBase: 48, kind: 'cliff' },
+    { side: -1, extra: 42, yBase: 24, kind: 'cliff' },
+    { side: -1, extra: 20, yBase: 10.5, kind: 'grass' },
+    { side: -1, extra: 7.5, yBase: 3.4, kind: 'grass' },
+    { side: -1, extra: 1.4, yBase: 0.65, kind: 'shore' },
+    { side: -1, extra: -5.0, yBase: -3.6, kind: 'bed' },
+    { side: 0, extra: 0, yBase: -4.2, kind: 'bed' },
+    { side: 1, extra: -5.0, yBase: -3.6, kind: 'bed' },
+    { side: 1, extra: 1.4, yBase: 0.65, kind: 'shore' },
+    { side: 1, extra: 7.5, yBase: 3.4, kind: 'grass' },
+    { side: 1, extra: 20, yBase: 10.5, kind: 'grass' },
+    { side: 1, extra: 42, yBase: 24, kind: 'cliff' },
+    { side: 1, extra: 78, yBase: 48, kind: 'cliff' },
+    { side: 1, extra: 130, yBase: 76, kind: 'peak' },
+  ];
+
+  let pIdx = 0;
+  let cIdx = 0;
+  let uIdx = 0;
+  for (let i = 0; i <= CANYON_SEGS; i++) {
+    const distM = (baseSlice + i) * CANYON_STEP_M;
+    const distPx = distM * PX_PER_M;
+    const cxM = riverCenterX(course, distPx) * WORLD_SCALE;
+    const hwM = riverHalfW(course, distPx) * WORLD_SCALE;
+    const wz = -distM;
+
+    for (let j = 0; j < CANYON_COLS; j++) {
+      const o = offsets[j];
+      const wx = o.side === 0 ? cxM : cxM + o.side * (hwM + o.extra);
+      const ridgeNoise =
+        o.kind === 'bed'
+          ? 0
+          : Math.sin(distM * 0.028 + o.side * 1.4 + j * 0.5) * (o.kind === 'peak' ? 14 : o.kind === 'cliff' ? 6.5 : 1.6) +
+            Math.cos(distM * 0.067 - o.side * 2.1 + j) * (o.kind === 'peak' ? 7 : o.kind === 'cliff' ? 3.2 : 0.7);
+
+      const wy = o.yBase + ridgeNoise;
+      canyonPos[pIdx++] = wx;
+      canyonPos[pIdx++] = wy;
+      canyonPos[pIdx++] = wz;
+
+      if (o.kind === 'bed') tmpCol.copy(colBed);
+      else if (o.kind === 'shore') tmpCol.copy(colShore);
+      else if (o.kind === 'grass') tmpCol.copy(colGrass);
+      else if (o.kind === 'cliff') tmpCol.copy(colCliff).lerp(colGrass, 0.25);
+      else tmpCol.copy(colCliff).lerp(colSnow, wy > 74 ? 0.65 : 0.25);
+
+      canyonCol[cIdx++] = tmpCol.r;
+      canyonCol[cIdx++] = tmpCol.g;
+      canyonCol[cIdx++] = tmpCol.b;
+
+      canyonUvs[uIdx++] = j * 1.1;
+      canyonUvs[uIdx++] = distM * 0.055;
+    }
+  }
+
+  canyonGeo.attributes.position.needsUpdate = true;
+  canyonGeo.attributes.color.needsUpdate = true;
+  canyonGeo.attributes.uv.needsUpdate = true;
+  canyonGeo.computeVertexNormals();
+}
+
+function updateRiverMesh(course, camDM, t) {
+  const baseM = Math.floor((camDM - 38) / RIVER_STEP_M) * RIVER_STEP_M;
+  const flowScroll = t * (course.currentBase * WORLD_SCALE) * 0.048;
+
+  let pIdx = 0;
+  let uIdx = 0;
+  for (let i = 0; i <= RIVER_SEGS; i++) {
+    const distM = baseM + i * RIVER_STEP_M;
+    const distPx = distM * PX_PER_M;
+    const cxM = riverCenterX(course, distPx) * WORLD_SCALE;
+    const hwM = riverHalfW(course, distPx) * WORLD_SCALE + 2.8;
+    const wz = -distM;
+
+    for (let j = 0; j < RIVER_COLS; j++) {
+      const frac = j / (RIVER_COLS - 1); // 0..1 across river
+      const across = (frac - 0.5) * 2;   // -1..+1
+      const wx = cxM + across * hwM;
+      // Energetic alpine whitewater chop & surging waves!
+      const wave =
+        Math.sin(distM * 0.22 - t * 6.5 + across * 3.1) * 0.18 +
+        Math.cos(distM * 0.47 - t * 8.2 - across * 5.2) * 0.11 +
+        Math.pow(Math.abs(across), 3) * 0.16;
+
+      riverPos[pIdx++] = wx;
+      riverPos[pIdx++] = 0.05 + wave;
+      riverPos[pIdx++] = wz;
+
+      riverUvs[uIdx++] = frac;
+      riverUvs[uIdx++] = distM * 0.032 - flowScroll;
+    }
+  }
+
+  riverGeo.attributes.position.needsUpdate = true;
+  riverGeo.attributes.uv.needsUpdate = true;
+  riverGeo.computeVertexNormals();
+
+  // Scroll normal map independently for crisp glittering ripples
+  waterNormTex.offset.y = -t * 0.55;
+  waterNormTex.offset.x = Math.sin(t * 0.4) * 0.08;
+}
+
+// ==================== OPEN-SOURCE 3D MODEL BANK & HERO KAYAK RIG ====================
+
+const modelBank = {
+  boat: null,
+  paddle: null,
+  rockSmall: null,
+  rockLarge: null,
+  boulder: null,
+  coastRocks: null,
+  quatRock: null,
+  quatRock2: null,
+  pine1: null,
+  pine2: null,
+  birch: null,
+  stork: null,
+  woodDiff: null,
+  woodNorm: null,
+};
+
+function fitModel(srcScene, targetSize, { groundBottom = true, rotY = 0, tintHex = null, roughness = null, cloneSkinned = false, castShadow = true } = {}) {
+  const wrap = new THREE.Group();
+  const inner = cloneSkinned ? SkeletonUtils.clone(srcScene) : srcScene.clone(true);
+  inner.rotation.y = rotY;
+  inner.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(inner);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  const sc = targetSize / maxDim;
+  inner.scale.multiplyScalar(sc);
+  inner.updateMatrixWorld(true);
+
+  const box2 = new THREE.Box3().setFromObject(inner);
+  const c2 = new THREE.Vector3();
+  box2.getCenter(c2);
+  inner.position.x -= c2.x;
+  inner.position.z -= c2.z;
+  inner.position.y -= groundBottom ? box2.min.y : c2.y;
+
+  inner.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = castShadow;
+      o.receiveShadow = true;
+      if (tintHex !== null && o.material) {
+        o.material = o.material.clone();
+        if (o.material.color) o.material.color.setHex(tintHex);
+        if (roughness !== null && 'roughness' in o.material) o.material.roughness = roughness;
+      }
+    }
+  });
+  wrap.add(inner);
+  return wrap;
+}
+
+// Hero 3D Kayak Assembly (pmndrs boat-small + animated left & right pmndrs paddles + surge aura + bow spray)
+const boatRoot = new THREE.Group();
+const boatAttitude = new THREE.Group();
+const boatModelSlot = new THREE.Group();
+const leftPaddlePivot = new THREE.Group();
+const rightPaddlePivot = new THREE.Group();
+boatAttitude.add(boatModelSlot, leftPaddlePivot, rightPaddlePivot);
+boatRoot.add(boatAttitude);
+scene.add(boatRoot);
+
+leftPaddlePivot.position.set(-0.92, 1.32, -0.35);
+rightPaddlePivot.position.set(0.92, 1.32, -0.35);
+
+// Glowing water-level double-paddle surge foam ring
+const surgeRingMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(7.6, 7.6),
+  new THREE.MeshBasicMaterial({
+    map: spraySoftTex,
+    color: 0x99f6e4,
+    transparent: true,
+    opacity: 0.48,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  })
+);
+surgeRingMesh.rotation.x = -Math.PI / 2;
+surgeRingMesh.position.y = 0.25;
+surgeRingMesh.visible = false;
+boatRoot.add(surgeRingMesh);
+
+// Bow foaming spray V-wake attached to boat front
+const bowWakeMat = new THREE.MeshBasicMaterial({
+  map: spraySoftTex,
+  color: 0xe6fbff,
+  transparent: true,
+  opacity: 0.72,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+const bowWakeL = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 4.6), bowWakeMat);
+bowWakeL.rotation.x = -Math.PI / 2;
+bowWakeL.rotation.z = 0.34;
+bowWakeL.position.set(-1.3, 0.26, -0.8);
+
+const bowWakeR = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 4.6), bowWakeMat);
+bowWakeR.rotation.x = -Math.PI / 2;
+bowWakeR.rotation.z = -0.34;
+bowWakeR.position.set(1.3, 0.26, -0.8);
+boatAttitude.add(bowWakeL, bowWakeR);
+
+const boatHitMaterials = [];
+
+function mountHeroBoat() {
+  if (!modelBank.boat) return;
+  while (boatModelSlot.children.length > 0) boatModelSlot.remove(boatModelSlot.children[0]);
+  boatHitMaterials.length = 0;
+
+  // Measure raw model orientation so bow ALWAYS aligns cleanly along -Z (downstream)!
+  const probe = new THREE.Box3().setFromObject(modelBank.boat);
+  const pSize = new THREE.Vector3();
+  probe.getSize(pSize);
+  const baseRotY = pSize.x > pSize.z * 1.1 ? Math.PI * 0.5 : 0;
+
+  const boat = fitModel(modelBank.boat, 6.2, { groundBottom: true, rotY: baseRotY, castShadow: true });
+  boat.position.y = -0.34;
+  let meshIdx = 0;
+  boat.traverse((o) => {
+    if (o.isMesh && o.material) {
+      // Rich sunlit varnished wood watercraft PBR material (avoid dark multiply when Poly Haven wood map is loaded!)
+      const hasWood = Boolean(modelBank.woodDiff);
+      const isTrim = meshIdx % 2 === 1;
+      o.material = new THREE.MeshPhysicalMaterial({
+        color: hasWood ? (isTrim ? 0xfff1dc : 0xfadbb8) : (isTrim ? 0xe08e3b : 0xc8742a),
+        map: modelBank.woodDiff || null,
+        normalMap: modelBank.woodNorm || null,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughness: 0.3,
+        metalness: 0.05,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.14,
+      });
+      boatHitMaterials.push({ mat: o.material, origEmissive: new THREE.Color(0x000000) });
+      meshIdx++;
+    }
+  });
+  boatModelSlot.add(boat);
+  checkLoadingDone();
+}
+
+function mountHeroPaddles() {
+  if (!modelBank.paddle) return;
+  while (leftPaddlePivot.children.length > 0) leftPaddlePivot.remove(leftPaddlePivot.children[0]);
+  while (rightPaddlePivot.children.length > 0) rightPaddlePivot.remove(rightPaddlePivot.children[0]);
+
+  const probe = new THREE.Box3().setFromObject(modelBank.paddle);
+  const pSize = new THREE.Vector3();
+  probe.getSize(pSize);
+
+  // Align paddle longest axis along Y with handle (+Y) anchored at oarlock pivot & wide blade (-Y) dipping outward into water!
+  const buildSidePaddle = (sideSign) => {
+    const holder = new THREE.Group();
+    const inner = modelBank.paddle.clone(true);
+
+    if (pSize.x >= pSize.y && pSize.x >= pSize.z) {
+      inner.rotation.z = Math.PI * 0.5;
+    } else if (pSize.z >= pSize.y && pSize.z >= pSize.x) {
+      inner.rotation.x = Math.PI * 0.5;
+    }
+    inner.updateMatrixWorld(true);
+    const b1 = new THREE.Box3().setFromObject(inner);
+    const s1 = new THREE.Vector3();
+    b1.getSize(s1);
+    const sc = 3.55 / (Math.max(s1.x, s1.y, s1.z) || 1);
+    inner.scale.multiplyScalar(sc);
+    inner.updateMatrixWorld(true);
+
+    const b2 = new THREE.Box3().setFromObject(inner);
+    const c2 = new THREE.Vector3();
+    b2.getCenter(c2);
+    // Anchor handle (+Y end) right at the gunwale/oarlock pivot so blade (-Y end) extends cleanly outward into water!
+    inner.position.set(-c2.x, -(b2.max.y - 0.55), -c2.z);
+
+    inner.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+        o.material = new THREE.MeshPhysicalMaterial({
+          color: modelBank.woodDiff ? 0xffe4bd : 0xe29547,
+          map: modelBank.woodDiff || null,
+          normalMap: modelBank.woodNorm || null,
+          normalScale: new THREE.Vector2(0.5, 0.5),
+          roughness: 0.3,
+          metalness: 0.06,
+          clearcoat: 0.75,
+        });
+      }
+    });
+
+    holder.add(inner);
+    // Rotate around +Z by sideSign * 1.12: sends blade (-Y) visibly outward over the emerald water!
+    holder.rotation.z = sideSign * 1.12;
+    return holder;
+  };
+
+  leftPaddlePivot.add(buildSidePaddle(-1));
+  rightPaddlePivot.add(buildSidePaddle(1));
+  checkLoadingDone();
+}
+
+function checkLoadingDone() {
+  if (modelBank.boat && modelBank.paddle && loadingPill) {
+    loadingPill.hidden = true;
+  }
+}
+
+// ==================== 3D WORLD ENTITIES (SLALOM GATES, BOULDERS, TREES, CHUTES, WHIRLPOOLS) ====================
+
+const worldGroup = new THREE.Group();
+scene.add(worldGroup);
+
+const poleGreenMat = new THREE.MeshStandardMaterial({ map: greenPoleTex, roughness: 0.35, metalness: 0.1 });
+const poleRedMat = new THREE.MeshStandardMaterial({ map: redPoleTex, roughness: 0.35, metalness: 0.1 });
+const pylonWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.85, metalness: 0.05 });
+const cableMat = new THREE.MeshBasicMaterial({ color: 0xdbeafe, transparent: true, opacity: 0.72 });
+const finishBannerMat = new THREE.MeshStandardMaterial({ map: checkeredTex, roughness: 0.4, side: THREE.DoubleSide });
+
+const poleGeo = new THREE.CylinderGeometry(0.24, 0.24, 8.2, 12);
+const pylonGeo = new THREE.CylinderGeometry(0.42, 0.56, 12.5, 10);
+
+function buildSlalomGate3D(course, g) {
+  const group = new THREE.Group();
+  const wz = -g.d * WORLD_SCALE;
+  const rcx = riverCenterX(course, g.d) * WORLD_SCALE;
+  const rhw = riverHalfW(course, g.d) * WORLD_SCALE;
+  const gx = g.x * WORLD_SCALE;
+  const ghw = g.halfW * WORLD_SCALE;
+
+  // Bank Stanchion Towers
+  const leftBankX = rcx - rhw - 3.5;
+  const rightBankX = rcx + rhw + 3.5;
+  const pylonL = new THREE.Mesh(pylonGeo, pylonWoodMat);
+  pylonL.position.set(leftBankX, 5.5, wz);
+  const pylonR = new THREE.Mesh(pylonGeo, pylonWoodMat);
+  pylonR.position.set(rightBankX, 5.5, wz);
+  group.add(pylonL, pylonR);
+
+  // Overhead Tension Cable spanning canyon banks
+  const cableSpan = rightBankX - leftBankX;
+  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, cableSpan, 6), cableMat);
+  cable.rotation.z = Math.PI * 0.5;
+  cable.position.set((leftBankX + rightBankX) * 0.5, 9.6, wz);
+  group.add(cable);
+
+  // Twin Hanging Striped Slalom Poles
+  const pMat = (g.isRed ? poleRedMat : poleGreenMat).clone();
+  const pL = new THREE.Mesh(poleGeo, pMat);
+  pL.position.set(gx - ghw, 5.4, wz);
+  pL.castShadow = true;
+  const pR = new THREE.Mesh(poleGeo, pMat);
+  pR.position.set(gx + ghw, 5.4, wz);
+  pR.castShadow = true;
+  group.add(pL, pR);
+
+  // Subtle feathered water shimmer line between the two hanging poles
+  const stripMat = new THREE.MeshBasicMaterial({
+    map: spraySoftTex,
+    color: g.isRed ? 0xfb7185 : 0x34f5a8,
+    transparent: true,
+    opacity: 0.36,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const strip = new THREE.Mesh(new THREE.PlaneGeometry(ghw * 2.05, 3.6), stripMat);
+  strip.rotation.x = -Math.PI / 2;
+  strip.position.set(gx, 0.28, wz);
+  group.add(strip);
+
+  // Overhead Gate Header Plaque on the wire
+  const signMat = new THREE.MeshStandardMaterial({
+    color: g.isRed ? 0xf43f5e : 0x10b981,
+    emissive: g.isRed ? 0x9f1239 : 0x065f46,
+    emissiveIntensity: 0.45,
+    roughness: 0.35,
+  });
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(ghw * 1.15, 0.95, 0.25), signMat);
+  sign.position.set(gx, 9.6, wz);
+  group.add(sign);
+
+  g.mesh = group;
+  g.poleL = pL;
+  g.poleR = pR;
+  g.stripMat = stripMat;
+  g.poleMat = pMat;
+  worldGroup.add(group);
+}
+
+function buildRock3D(rk) {
+  const group = new THREE.Group();
+  const wx = rk.x * WORLD_SCALE;
+  const wz = -rk.d * WORLD_SCALE;
+  const radM = rk.r * WORLD_SCALE;
+  group.position.set(wx, 0, wz);
+
+  // Animated foaming whitewater ring around base of boulder
+  const foamMat = new THREE.MeshBasicMaterial({
+    map: spraySoftTex,
+    color: 0xf0fcff,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const foamRing = new THREE.Mesh(new THREE.PlaneGeometry(radM * 3.4, radM * 3.8), foamMat);
+  foamRing.rotation.x = -Math.PI / 2;
+  foamRing.position.set(0, 0.24, 0.55 * radM); // slightly upstream (+Z) foam crest
+  group.add(foamRing);
+
+  const rockSlot = new THREE.Group();
+  group.add(rockSlot);
+
+  rk.mesh = group;
+  rk.rockSlot = rockSlot;
+  rk.foamRing = foamRing;
+  rk.modelStyle = null;
+  attachRockModel(rk);
+  worldGroup.add(group);
+}
+
+function attachRockModel(rk) {
+  if (!rk.rockSlot) return;
+  const hasPH = Boolean(modelBank.boulder || modelBank.coastRocks);
+  const desiredStyle = hasPH ? 'ph' : (modelBank.quatRock || modelBank.quatRock2) ? 'quat' : (modelBank.rockLarge || modelBank.rockSmall) ? 'pmndrs' : null;
+  if (!desiredStyle || rk.modelStyle === desiredStyle) return;
+
+  while (rk.rockSlot.children.length > 0) rk.rockSlot.remove(rk.rockSlot.children[0]);
+
+  let src = null;
+  if (desiredStyle === 'ph') {
+    src = rk.variant === 2 && modelBank.coastRocks ? modelBank.coastRocks : (modelBank.boulder || modelBank.coastRocks);
+  } else if (desiredStyle === 'quat') {
+    src = rk.variant % 2 === 0 ? (modelBank.quatRock || modelBank.quatRock2) : (modelBank.quatRock2 || modelBank.quatRock);
+  } else {
+    src = rk.variant === 0 ? (modelBank.rockLarge || modelBank.rockSmall) : (modelBank.rockSmall || modelBank.rockLarge);
+  }
+  if (!src) return;
+
+  const radM = rk.r * WORLD_SCALE;
+  const rockObj = fitModel(src, radM * (desiredStyle === 'ph' ? 2.5 : 2.35), {
+    groundBottom: true,
+    rotY: rk.rot,
+    // Keep photorealistic Poly Haven mossy granite PBR untouched; tint fallback rocks to wet alpine slate!
+    tintHex: desiredStyle === 'ph' ? null : 0x5c6870,
+    roughness: desiredStyle === 'ph' ? null : 0.78,
+    castShadow: true,
+  });
+  rockObj.position.y = -0.55;
+  rk.rockSlot.add(rockObj);
+  rk.modelStyle = desiredStyle;
+}
+
+function buildChute3D(ch) {
+  const group = new THREE.Group();
+  const wx = ch.x * WORLD_SCALE;
+  const wz = -ch.d * WORLD_SCALE;
+  const wM = ch.w * WORLD_SCALE;
+  const hM = ch.h * WORLD_SCALE;
+  group.position.set(wx, 0.24, wz);
+
+  const baseMat = new THREE.MeshBasicMaterial({
+    color: 0x2dd4bf,
+    transparent: true,
+    opacity: 0.26,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const basePlane = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), baseMat);
+  basePlane.rotation.x = -Math.PI / 2;
+  group.add(basePlane);
+
+  // Glowing 3D racing chevron bars
+  const chevrons = [];
+  const chevMat = new THREE.MeshBasicMaterial({
+    color: 0xccfbf1,
+    transparent: true,
+    opacity: 0.82,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  for (let i = 0; i < 5; i++) {
+    const cg = new THREE.Group();
+    const legGeo = new THREE.PlaneGeometry(wM * 0.44, 0.55);
+    const l1 = new THREE.Mesh(legGeo, chevMat);
+    l1.rotation.x = -Math.PI / 2;
+    l1.rotation.z = 0.55;
+    l1.position.set(-wM * 0.16, 0.04, 0);
+    const l2 = new THREE.Mesh(legGeo, chevMat);
+    l2.rotation.x = -Math.PI / 2;
+    l2.rotation.z = -0.55;
+    l2.position.set(wM * 0.16, 0.04, 0);
+    cg.add(l1, l2);
+    group.add(cg);
+    chevrons.push(cg);
+  }
+
+  ch.mesh = group;
+  ch.chevrons = chevrons;
+  ch.hM = hM;
+  worldGroup.add(group);
+}
+
+function buildWhirlpool3D(wp) {
+  const group = new THREE.Group();
+  const wx = wp.x * WORLD_SCALE;
+  const wz = -wp.d * WORLD_SCALE;
+  const rM = wp.r * WORLD_SCALE;
+  group.position.set(wx, 0.24, wz);
+
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0x052033,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const core = new THREE.Mesh(new THREE.CircleGeometry(rM * 0.52, 24), coreMat);
+  core.rotation.x = -Math.PI / 2;
+  group.add(core);
+
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xbae6fd,
+    transparent: true,
+    opacity: 0.68,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  for (let k = 0; k < 3; k++) {
+    const rad = rM * (0.38 + k * 0.26);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(rad, rad + 0.36, 20, 1, k * 2.1, Math.PI * 1.35), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.03 * k;
+    group.add(ring);
+  }
+
+  wp.mesh = group;
+  worldGroup.add(group);
+}
+
+function buildBankTree3D(course, t) {
+  const isPHRock = t.isShoreRock && Boolean(modelBank.boulder || modelBank.coastRocks);
+  const src = t.isShoreRock
+    ? (modelBank.boulder || modelBank.coastRocks || modelBank.quatRock || modelBank.rockLarge || modelBank.rockSmall)
+    : t.kind === 'birch'
+      ? (modelBank.birch || modelBank.pine1)
+      : t.kind === 'pine2'
+        ? (modelBank.pine2 || modelBank.pine1)
+        : (modelBank.pine1 || modelBank.pine2);
+  if (!src) return;
+
+  const wy = canyonHeightAt(course, t.x, t.d);
+  const obj = fitModel(src, t.isShoreRock ? t.scale * 0.62 : t.scale, {
+    groundBottom: true,
+    rotY: t.rot,
+    tintHex: t.isShoreRock && !isPHRock ? 0x5c6870 : null,
+    roughness: t.isShoreRock && !isPHRock ? 0.82 : null,
+    castShadow: false,
+  });
+  obj.position.set(t.x * WORLD_SCALE, wy - 0.85, -t.d * WORLD_SCALE);
+  t.mesh = obj;
+  t.modelStyle = t.isShoreRock ? (isPHRock ? 'ph-rock' : 'rock') : t.kind;
+  worldGroup.add(obj);
+}
+
+function buildFinishArch3D(course, world) {
+  if (world.finishMesh) return;
+  const g = new THREE.Group();
+  const wz = -world.lengthPx * WORLD_SCALE;
+  const rcx = riverCenterX(course, world.lengthPx) * WORLD_SCALE;
+  const rhw = riverHalfW(course, world.lengthPx) * WORLD_SCALE;
+
+  const towerGeo = new THREE.CylinderGeometry(0.75, 0.95, 16, 12);
+  const towerMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.4, metalness: 0.25 });
+  const tL = new THREE.Mesh(towerGeo, towerMat);
+  tL.position.set(rcx - rhw - 3, 7.2, wz);
+  const tR = new THREE.Mesh(towerGeo, towerMat);
+  tR.position.set(rcx + rhw + 3, 7.2, wz);
+  g.add(tL, tR);
+
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry((rhw + 3) * 2, 4.2), finishBannerMat);
+  banner.position.set(rcx, 12.6, wz);
+  g.add(banner);
+
+  // Water checkered finish line
+  const waterLine = new THREE.Mesh(new THREE.PlaneGeometry(rhw * 2, 3.2), finishBannerMat);
+  waterLine.rotation.x = -Math.PI / 2;
+  waterLine.position.set(rcx, 0.29, wz);
+  g.add(waterLine);
+
+  world.finishMesh = g;
+  worldGroup.add(g);
+}
+
+function clearAllWorldMeshes() {
+  while (worldGroup.children.length > 0) worldGroup.remove(worldGroup.children[0]);
+  if (!state.world) return;
+  for (const g of state.world.gates) g.mesh = null;
+  for (const rk of state.world.rocks) { rk.mesh = null; rk.rockSlot = null; rk.modelStyle = null; }
+  for (const ch of state.world.chutes) ch.mesh = null;
+  for (const wp of state.world.whirlpools) wp.mesh = null;
+  for (const t of state.world.trees) { t.mesh = null; t.modelStyle = null; }
+  state.world.finishMesh = null;
+}
+
+// Dynamically mount/prune 3D entities in the visible river corridor around the camera
+function syncVisibleWorldEntities(course) {
+  const w = state.world;
+  if (!w) return;
+  const minD = state.camD - 380;
+  const maxD = state.camD + 3100;
+
+  for (const g of w.gates) {
+    const vis = g.d >= minD && g.d <= maxD;
+    if (vis && !g.mesh) buildSlalomGate3D(course, g);
+    else if (!vis && g.mesh) { worldGroup.remove(g.mesh); g.mesh = null; }
+  }
+
+  for (const rk of w.rocks) {
+    const vis = rk.d >= minD && rk.d <= maxD;
+    if (vis) {
+      if (!rk.mesh) buildRock3D(rk);
+      else attachRockModel(rk);
+    } else if (rk.mesh) {
+      worldGroup.remove(rk.mesh);
+      rk.mesh = null;
+      rk.rockSlot = null;
+      rk.modelStyle = null;
+    }
+  }
+
+  for (const ch of w.chutes) {
+    const vis = ch.d >= minD && ch.d <= maxD;
+    if (vis && !ch.mesh) buildChute3D(ch);
+    else if (!vis && ch.mesh) { worldGroup.remove(ch.mesh); ch.mesh = null; }
+  }
+
+  for (const wp of w.whirlpools) {
+    const vis = wp.d >= minD && wp.d <= maxD;
+    if (vis && !wp.mesh) buildWhirlpool3D(wp);
+    else if (!vis && wp.mesh) { worldGroup.remove(wp.mesh); wp.mesh = null; }
+  }
+
+  for (const t of w.trees) {
+    const vis = t.d >= minD && t.d <= maxD + 400;
+    if (vis) {
+      if (!t.mesh) {
+        buildBankTree3D(course, t);
+      } else if (t.isShoreRock && t.modelStyle === 'rock' && (modelBank.boulder || modelBank.coastRocks)) {
+        worldGroup.remove(t.mesh);
+        t.mesh = null;
+        buildBankTree3D(course, t);
+      }
+    } else if (t.mesh) {
+      worldGroup.remove(t.mesh);
+      t.mesh = null;
+      t.modelStyle = null;
+    }
+  }
+
+  if (w.lengthPx >= minD && w.lengthPx <= maxD + 500) {
+    buildFinishArch3D(course, w);
+  }
+}
+
+// ==================== 3D PARTICLES (SPLASHES, WAKE FOAM, GATE SPARKS) & BIRDS ====================
+
+const particles3d = [];
+const dropletGeo = new THREE.SphereGeometry(0.24, 6, 6);
+const wakePlaneGeo = new THREE.PlaneGeometry(1.0, 1.0);
+
+function spawn3DSpray(pos, vel, colorHex = 0xe8fbff, scale = 1, life = 0.65, flatWake = false) {
+  const mat = new THREE.MeshBasicMaterial({
+    map: flatWake ? spraySoftTex : null,
+    color: colorHex,
+    transparent: true,
+    opacity: flatWake ? 0.56 : 0.9,
+    depthWrite: false,
+    side: flatWake ? THREE.DoubleSide : THREE.FrontSide,
+  });
+  const mesh = new THREE.Mesh(flatWake ? wakePlaneGeo : dropletGeo, mat);
+  mesh.position.copy(pos);
+  if (flatWake) {
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = Math.random() * Math.PI * 2;
+  }
+  mesh.scale.setScalar(scale);
+  scene.add(mesh);
+  particles3d.push({ mesh, mat, vel, life, maxLife: life, flatWake });
+  if (particles3d.length > 140) {
+    const old = particles3d.shift();
+    scene.remove(old.mesh);
+    old.mat.dispose();
+  }
+}
+
+const soaringBirds = [];
+function spawnAlpineBird(distM) {
+  if (!modelBank.stork) return;
+  const course = COURSES[state.courseId];
+  const cxM = riverCenterX(course, distM * PX_PER_M) * WORLD_SCALE;
+  const bird = fitModel(modelBank.stork.scene, 4.8, { groundBottom: false, rotY: Math.PI, cloneSkinned: true, castShadow: false });
+  bird.position.set(cxM + (Math.random() - 0.5) * 48, 28 + Math.random() * 22, -distM);
+  const mixer = new THREE.AnimationMixer(bird);
+  if (modelBank.stork.animations && modelBank.stork.animations.length > 0) {
+    const act = mixer.clipAction(modelBank.stork.animations[0]);
+    act.timeScale = 0.85 + Math.random() * 0.3;
+    act.play();
+  }
+  scene.add(bird);
+  soaringBirds.push({
+    mesh: bird,
+    mixer,
+    distM,
+    baseX: bird.position.x,
+    baseY: bird.position.y,
+    phase: Math.random() * Math.PI * 2,
+    speed: 14 + Math.random() * 9,
+  });
+}
+
+// ==================== STAGED OPEN-SOURCE 3D ASSET LOADING ====================
+
+async function loadOpenSourceAssets() {
+  const loadGltfFull = (url) =>
+    gltfLoader.loadAsync(url).catch((e) => {
+      console.warn('Kayaking 3D load fail:', url, e);
+      return null;
+    });
+  const loadTex = (url, repX, repY, srgb) =>
+    texLoader
+      .loadAsync(url)
+      .then((t) => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(repX, repY);
+        t.anisotropy = 8;
+        if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      })
+      .catch(() => null);
+
+  // Stage 1 (Hero Models + HDRI + Essential Rocks & Forest Trees — ZERO contention!)
+  await Promise.all([
+    loadGltfFull(`${PMNDRS_CDN}/boat-small/model.gltf`).then((g) => {
+      if (g) {
+        modelBank.boat = g.scene;
+        mountHeroBoat();
+      }
+    }),
+    loadGltfFull(`${PMNDRS_CDN}/paddle/model.gltf`).then((g) => {
+      if (g) {
+        modelBank.paddle = g.scene;
+        mountHeroPaddles();
+      }
+    }),
+    loadGltfFull(`${PMNDRS_CDN}/formation-rock/model.gltf`).then((g) => {
+      if (g) modelBank.rockSmall = g.scene;
+    }),
+    loadGltfFull(`${PMNDRS_CDN}/formation-large-rock/model.gltf`).then((g) => {
+      if (g) modelBank.rockLarge = g.scene;
+    }),
+    loadGltfFull(`${QUAT_CDN}/nature_pack/PineTree_1.glb`).then((g) => {
+      if (g) modelBank.pine1 = g.scene;
+    }),
+    loadGltfFull(`${QUAT_CDN}/nature_pack/BirchTree_1.glb`).then((g) => {
+      if (g) modelBank.birch = g.scene;
+    }),
+    new HDRLoader()
+      .setCrossOrigin('anonymous')
+      .loadAsync(`${PH_CDN}/HDRIs/hdr/1k/alps_field_1k.hdr`)
+      .then((hdrTex) => {
+        hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+        scene.environment = pmrem.fromEquirectangular(hdrTex).texture;
+        scene.background = hdrTex;
+        scene.backgroundBlurriness = 0.015;
+        scene.backgroundIntensity = 1.06;
+        skyDome.visible = false;
+      })
+      .catch(() => {}),
+  ]);
+
+  if (loadingPill) loadingPill.hidden = true;
+
+  // Stage 2 (Heavy Poly Haven PBR Boulder + Wood & Terrain PBR Maps + Extra Pines & Animated Alpine Storks)
+  Promise.all([
+    loadGltfFull(`${PH_CDN}/Models/gltf/1k/boulder_01/boulder_01_1k.gltf`).then((g) => {
+      if (g) modelBank.boulder = g.scene;
+    }),
+    loadGltfFull(`${QUAT_CDN}/nature_pack/PineTree_2.glb`).then((g) => {
+      if (g) modelBank.pine2 = g.scene;
+    }),
+    loadGltfFull(`${QUAT_CDN}/nature_pack/Rock_1.glb`).then((g) => {
+      if (g) modelBank.quatRock = g.scene;
+    }),
+    loadGltfFull(`${QUAT_CDN}/nature_pack/Rock_2.glb`).then((g) => {
+      if (g) modelBank.quatRock2 = g.scene;
+    }),
+    loadGltfFull(`${THREE_GLB_CDN}/Stork.glb`).then((g) => {
+      if (g) {
+        modelBank.stork = g;
+        for (let i = 0; i < 4; i++) spawnAlpineBird(state.camD * WORLD_SCALE + 90 + i * 95);
+      }
+    }),
+    loadTex(`${PH_CDN}/Textures/jpg/1k/wood_table_001/wood_table_001_diff_1k.jpg`, 2, 2, true).then((t) => {
+      if (t) {
+        modelBank.woodDiff = t;
+        mountHeroBoat();
+        mountHeroPaddles();
+      }
+    }),
+    loadTex(`${PH_CDN}/Textures/jpg/1k/wood_table_001/wood_table_001_nor_gl_1k.jpg`, 2, 2, false).then((t) => {
+      if (t) {
+        modelBank.woodNorm = t;
+        mountHeroBoat();
+        mountHeroPaddles();
+      }
+    }),
+    loadTex(`${PH_CDN}/Textures/jpg/1k/aerial_grass_rock/aerial_grass_rock_diff_1k.jpg`, 1, 1, true).then((t) => {
+      if (t) {
+        canyonMat.map = t;
+        canyonMat.needsUpdate = true;
+      }
+    }),
+    loadTex(`${PH_CDN}/Textures/jpg/1k/aerial_grass_rock/aerial_grass_rock_nor_gl_1k.jpg`, 1, 1, false).then((t) => {
+      if (t) {
+        canyonMat.normalMap = t;
+        canyonMat.normalScale = new THREE.Vector2(0.95, 0.95);
+        canyonMat.needsUpdate = true;
+      }
+    }),
+  ]);
+}
+loadOpenSourceAssets();
+
+// ==================== AUTHENTIC IMU & KAYAK STROKE PHYSICS ====================
+
 function handleImuPaddle(role, t) {
   const now = performance.now();
   const eff = getEffectiveCtrlMode();
@@ -443,11 +1723,11 @@ function handleImuPaddle(role, t) {
 
   if (eff === 'dual') {
     if (role === 'leftHand') {
-      if (rowSignal < 88) state.imu.leftArmed = true;
-      if (state.imu.leftArmed && rowSignal > 145 && now - state.imu.lastLeftMs > 220) {
+      if (rowSignal < 65) state.imu.leftArmed = true;
+      if (state.imu.leftArmed && rowSignal > 115 && now - state.imu.lastLeftMs > 210) {
         state.imu.leftArmed = false;
         state.imu.lastLeftMs = now;
-        const power = Math.max(0.7, Math.min(1.38, rowSignal / 220));
+        const power = Math.max(0.75, Math.min(1.38, rowSignal / 190));
         if (now - state.imu.lastRightMs < 185 && now - state.imu.lastDoubleMs > 300) {
           state.imu.lastDoubleMs = now;
           applyPaddleStroke('double', Math.min(1.4, power * 1.15));
@@ -456,11 +1736,11 @@ function handleImuPaddle(role, t) {
         }
       }
     } else if (role === 'rightHand') {
-      if (rowSignal < 88) state.imu.rightArmed = true;
-      if (state.imu.rightArmed && rowSignal > 145 && now - state.imu.lastRightMs > 220) {
+      if (rowSignal < 65) state.imu.rightArmed = true;
+      if (state.imu.rightArmed && rowSignal > 115 && now - state.imu.lastRightMs > 210) {
         state.imu.rightArmed = false;
         state.imu.lastRightMs = now;
-        const power = Math.max(0.7, Math.min(1.38, rowSignal / 220));
+        const power = Math.max(0.75, Math.min(1.38, rowSignal / 190));
         if (now - state.imu.lastLeftMs < 185 && now - state.imu.lastDoubleMs > 300) {
           state.imu.lastDoubleMs = now;
           applyPaddleStroke('double', Math.min(1.4, power * 1.15));
@@ -470,13 +1750,12 @@ function handleImuPaddle(role, t) {
       }
     }
   } else {
-    // Single StickS3: left/right side determined by roll < 0 vs roll > 0 + backward rowing stroke!
     state.imu.singleRoll = t.roll;
-    if (rowSignal < 90) state.imu.singleArmed = true;
-    if (state.imu.singleArmed && rowSignal > 148 && now - state.imu.lastSingleMs > 230) {
+    if (rowSignal < 65) state.imu.singleArmed = true;
+    if (state.imu.singleArmed && rowSignal > 115 && now - state.imu.lastSingleMs > 210) {
       state.imu.singleArmed = false;
       state.imu.lastSingleMs = now;
-      const power = Math.max(0.72, Math.min(1.35, rowSignal / 225));
+      const power = Math.max(0.78, Math.min(1.35, rowSignal / 195));
       if (state.imu.primaryDown) {
         applyPaddleStroke('double', power * 1.1);
       } else if (t.roll < -0.14) {
@@ -486,7 +1765,6 @@ function handleImuPaddle(role, t) {
         state.imu.lastSingleSide = 'right';
         applyPaddleStroke('right', power);
       } else {
-        // Near level: smoothly alternate left & right strokes so natural rowing propels straight!
         const nextSide = state.imu.lastSingleSide === 'left' ? 'right' : 'left';
         state.imu.lastSingleSide = nextSide;
         applyPaddleStroke(nextSide, power);
@@ -495,7 +1773,6 @@ function handleImuPaddle(role, t) {
   }
 }
 
-// Authentic Kayak Stroke Physics
 function applyPaddleStroke(side, power = 1.0) {
   if (state.phase !== 'racing') return;
   const b = state.boat;
@@ -511,7 +1788,7 @@ function applyPaddleStroke(side, power = 1.0) {
     b.omega += yawTorque;
     b.leftAnim = 1;
     b.leftMeter = Math.min(1, 0.55 + power * 0.45);
-    spawnOarSplash(-1, power);
+    spawnOarSplash3D(-1, power);
     sfxPaddle(0.92);
   } else if (side === 'right') {
     // Right stroke: thrusts forward + yaws bow LEFT (-omega)
@@ -520,7 +1797,7 @@ function applyPaddleStroke(side, power = 1.0) {
     b.omega -= yawTorque;
     b.rightAnim = 1;
     b.rightMeter = Math.min(1, 0.55 + power * 0.45);
-    spawnOarSplash(1, power);
+    spawnOarSplash3D(1, power);
     sfxPaddle(1.08);
   } else if (side === 'double') {
     // Simultaneous double stroke: surges straight ahead!
@@ -534,8 +1811,8 @@ function applyPaddleStroke(side, power = 1.0) {
     b.leftMeter = 1;
     b.rightMeter = 1;
     b.surgeTimer = 0.35;
-    spawnOarSplash(-1, power * 1.15);
-    spawnOarSplash(1, power * 1.15);
+    spawnOarSplash3D(-1, power * 1.15);
+    spawnOarSplash3D(1, power * 1.15);
     sfxDoubleSurge();
     addFloater(b.x, b.d + 36, '⚡ 双桨冲刺!', '#5eead4');
   }
@@ -551,34 +1828,46 @@ function sfxDoubleSurge() {
   shell.sfx.tone({ freq: 330, endFreq: 660, duration: 0.16, type: 'triangle', gain: 0.13 });
 }
 
-function spawnOarSplash(sideSign, power) {
+function spawnOarSplash3D(sideSign, power) {
   const b = state.boat;
   const cos = Math.cos(b.heading);
   const sin = Math.sin(b.heading);
-  const ox = b.x + cos * (sideSign * 30);
-  const od = b.d - sin * (sideSign * 30);
+  const oxM = (b.x + cos * (sideSign * 26)) * WORLD_SCALE;
+  const ozM = -(b.d - sin * (sideSign * 26)) * WORLD_SCALE;
 
-  state.ripples.push({ x: ox, d: od, r: 8, maxR: 36 + power * 16, life: 1 });
+  // Expanding surface splash ripple
+  spawn3DSpray(
+    new THREE.Vector3(oxM, 0.28, ozM),
+    new THREE.Vector3(sideSign * 1.2, 0, 3.5),
+    0xdffbff,
+    2.2 + power * 1.2,
+    0.58,
+    true
+  );
+
+  // Airborne whitewater droplets
   for (let i = 0; i < 8; i++) {
-    const spread = (Math.random() - 0.5) * 1.4;
-    const ang = b.heading + Math.PI + spread;
-    const spd = 45 + Math.random() * 95 * power;
-    state.splashes.push({
-      x: ox + (Math.random() - 0.5) * 10,
-      d: od + (Math.random() - 0.5) * 10,
-      vx: Math.sin(ang) * spd,
-      vd: Math.cos(ang) * spd,
-      r: 2.2 + Math.random() * 3.2,
-      life: 1,
-    });
+    spawn3DSpray(
+      new THREE.Vector3(oxM + (Math.random() - 0.5) * 0.9, 0.45, ozM + (Math.random() - 0.5) * 0.9),
+      new THREE.Vector3(
+        sideSign * (1.8 + Math.random() * 3.8) + (Math.random() - 0.5) * 2.2,
+        3.2 + Math.random() * 4.4 * power,
+        2.5 + Math.random() * 5.2
+      ),
+      0xf0fdff,
+      0.75 + Math.random() * 0.85,
+      0.52 + Math.random() * 0.22,
+      false
+    );
   }
 }
 
 function addFloater(x, d, text, color) {
-  state.floaters.push({ x, d, text, color, life: 1.25 });
+  state.floaters.push({ x, d, yOff: 3.4, text, color, life: 1.3, maxLife: 1.3 });
 }
 
-// Keyboard listeners
+// ==================== KEYBOARD & UI CONTROLS ====================
+
 window.addEventListener('keydown', (e) => {
   if (shell.calibOpen) return;
   shell.sfx.ensure();
@@ -619,13 +1908,32 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'Space') state.keyState.doubleDown = false;
 });
 
-// UI controls
+function applyCourseTheme(course) {
+  riverMat.color.setHex(course.waterColor).lerp(new THREE.Color(0xffffff), 0.55);
+  scene.fog.color.setHex(course.fogColor);
+  lastCanyonCourse = null;
+}
+
+function initPreviewCourse(courseId) {
+  clearAllWorldMeshes();
+  const course = COURSES[courseId];
+  applyCourseTheme(course);
+  state.world = generateCourseWorld(course);
+  state.boat.d = 60;
+  state.boat.x = riverCenterX(course, state.boat.d);
+  state.boat.heading = Math.atan2(riverSlope(course, state.boat.d), 1);
+  state.camD = state.boat.d;
+  state.camX = state.boat.x;
+  syncVisibleWorldEntities(course);
+}
+
 courseChips.forEach((c) => {
   c.addEventListener('click', () => {
     courseChips.forEach((x) => x.classList.remove('active'));
     c.classList.add('active');
     state.courseId = c.dataset.course;
     renderLeaderboards(state.courseId);
+    if (state.phase === 'menu') initPreviewCourse(state.courseId);
     shell.sfx.tone({ freq: 520, duration: 0.06, gain: 0.09 });
   });
 });
@@ -664,10 +1972,15 @@ function openMenu() {
   endOverlay.hidden = true;
   startOverlay.hidden = false;
   renderLeaderboards(state.courseId);
+  initPreviewCourse(state.courseId);
 }
 
+let prevCountdownInt = 3;
+
 function startRace() {
+  clearAllWorldMeshes();
   const course = COURSES[state.courseId];
+  applyCourseTheme(course);
   state.world = generateCourseWorld(course);
 
   const startX = riverCenterX(course, 0);
@@ -685,6 +1998,8 @@ function startRace() {
     rightMeter: 0,
     hitFlash: 0,
     surgeTimer: 0,
+    visualRoll: 0,
+    visualPitch: 0,
   };
   state.camX = startX;
   state.camD = 0;
@@ -702,12 +2017,12 @@ function startRace() {
   state.maxCombo = 0;
   state.strokeCount = 0;
   state.rockHits = 0;
-  state.wake = [];
-  state.splashes = [];
-  state.ripples = [];
   state.floaters = [];
   state.confetti = [];
   state.shake = 0;
+
+  syncVisibleWorldEntities(course);
+  updateCanyonMesh(course, 0);
 
   hudCourseEl.textContent = `${course.name} · ${course.en}`;
   startOverlay.hidden = true;
@@ -742,11 +2057,10 @@ function finishRace() {
     mode: modeLabel,
   });
 
-  // Celebration confetti
   for (let i = 0; i < 65; i++) {
     state.confetti.push({
-      x: W * (0.2 + Math.random() * 0.6),
-      y: H * 0.28 + (Math.random() - 0.5) * 60,
+      x: viewW * (0.2 + Math.random() * 0.6),
+      y: viewH * 0.28 + (Math.random() - 0.5) * 60,
       vx: (Math.random() - 0.5) * 340,
       vy: -120 - Math.random() * 240,
       color: ['#2dd4bf', '#fbbf24', '#38bdf8', '#fb7185', '#34f5a8'][i % 5],
@@ -772,12 +2086,14 @@ function finishRace() {
   endOverlay.hidden = false;
 }
 
-// Physics Update
-let prevCountdownInt = 3;
+// ==================== SIMULATION UPDATE & 3D CHASE CAMERA ====================
+
+let wakeEmitAccum = 0;
+
 function update(rawDt) {
-  const dt = Math.min(0.05, rawDt);
+  const dt = Math.min(0.05, Math.max(0.001, rawDt));
   state.time += dt;
-  state.shake = Math.max(0, state.shake - dt * 36);
+  state.shake = Math.max(0, state.shake - dt * 32);
 
   // Confetti
   for (let i = state.confetti.length - 1; i >= 0; i--) {
@@ -790,17 +2106,43 @@ function update(rawDt) {
     if (c.life <= 0) state.confetti.splice(i, 1);
   }
 
-  if (!state.world) {
-    // Idle water animation in menu
-    state.camD += 90 * dt;
-    state.camX = riverCenterX(COURSES[state.courseId], state.camD);
-    return;
+  // 3D Particles
+  for (let i = particles3d.length - 1; i >= 0; i--) {
+    const p = particles3d[i];
+    p.life -= dt;
+    p.mesh.position.addScaledVector(p.vel, dt);
+    if (!p.flatWake) {
+      p.vel.y -= 13.5 * dt;
+      p.mesh.position.y = Math.max(0.18, p.mesh.position.y);
+    } else {
+      p.mesh.scale.multiplyScalar(1 + dt * 2.1);
+    }
+    p.mat.opacity = Math.max(0, (p.life / p.maxLife) * (p.flatWake ? 0.56 : 0.9));
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      p.mat.dispose();
+      particles3d.splice(i, 1);
+    }
   }
 
   const course = COURSES[state.courseId];
   const b = state.boat;
 
-  if (state.phase === 'countdown') {
+  if (state.phase === 'menu' || state.phase === 'finished') {
+    // Scenic sunlit autopilot cruise through the alpine rapids!
+    b.d += 145 * dt;
+    if (state.world && b.d > state.world.lengthPx - 500) b.d = 80;
+    const targetX = riverCenterX(course, b.d + 90);
+    b.x += (targetX - b.x) * Math.min(1, dt * 2.2);
+    const targetHead = Math.atan2(riverSlope(course, b.d + 60), 1);
+    b.heading += (targetHead - b.heading) * Math.min(1, dt * 3.0);
+    b.vd = 145;
+    b.vx = 0;
+    // Rhythmic showcase paddling
+    const cycle = state.time * 2.1;
+    b.leftAnim = Math.max(0, Math.sin(cycle));
+    b.rightAnim = Math.max(0, Math.sin(cycle + Math.PI));
+  } else if (state.phase === 'countdown') {
     state.countdown -= dt;
     const curInt = Math.ceil(state.countdown);
     if (curInt !== prevCountdownInt && curInt > 0) {
@@ -838,12 +2180,10 @@ function update(rawDt) {
   if (state.phase === 'racing') {
     state.rawTime += dt;
 
-    // Gentle single-stick roll rudder trim
     if (getEffectiveCtrlMode() === 'single') {
       b.omega += state.imu.singleRoll * 0.55 * dt;
     }
 
-    // River current pushes boat along local river tangent
     const slope = riverSlope(course, b.d);
     const tangentLen = Math.hypot(slope, 1);
     const tx = slope / tangentLen;
@@ -857,25 +2197,24 @@ function update(rawDt) {
     for (const ch of state.world.chutes) {
       if (Math.abs(b.x - ch.x) < ch.w * 0.58 && Math.abs(b.d - ch.d) < ch.h * 0.5) {
         b.vd += 340 * dt;
-        b.surgeTimer = Math.max(b.surgeTimer, 0.15);
+        b.surgeTimer = Math.max(b.surgeTimer, 0.18);
       }
     }
 
-    // Whirlpools (pull & spin!)
+    // Whirlpools
     for (const wp of state.world.whirlpools) {
       const dx = wp.x - b.x;
       const dd = wp.d - b.d;
       const dist = Math.hypot(dx, dd);
       if (dist < wp.r * 1.45 && dist > 1) {
         const strength = (1 - dist / (wp.r * 1.45)) * 220;
-        // Swirl tangential + inward pull
         b.vx += ((dx / dist) * 0.65 - (dd / dist) * wp.dir * 0.75) * strength * dt;
         b.vd += ((dd / dist) * 0.65 + (dx / dist) * wp.dir * 0.75) * strength * dt;
         b.omega += wp.dir * strength * 0.012 * dt;
       }
     }
 
-    // Keel hydrodynamics: align velocity slightly toward bow heading & dampen lateral slip
+    // Keel hydrodynamics
     const fx = Math.sin(b.heading);
     const fd = Math.cos(b.heading);
     const fwdVel = b.vx * fx + b.vd * fd;
@@ -887,16 +2226,13 @@ function update(rawDt) {
     b.vx = fx * dampedFwd + fd * dampedLat;
     b.vd = fd * dampedFwd - fx * dampedLat;
 
-    // Update heading & clamp extreme spin so river stays playable & thrilling
     b.heading += b.omega * dt;
     b.omega *= Math.pow(0.06, dt);
-    // Natural river flow gently weathervanes extreme angles back downstream
     const riverAng = Math.atan2(slope, 1);
     const diff = riverAng - b.heading;
     b.heading += diff * dt * 0.42;
     b.heading = Math.max(-1.15, Math.min(1.15, b.heading));
 
-    // Integrate position
     b.x += b.vx * dt;
     b.d += Math.max(25, b.vd) * dt;
 
@@ -945,6 +2281,17 @@ function update(rawDt) {
           shell.sfx.hit(0.85);
           shell.sfx.splash();
           addFloater(b.x, b.d + 25, '💥 撞礁减速!', '#fb7185');
+          // Impact spray burst
+          for (let k = 0; k < 12; k++) {
+            spawn3DSpray(
+              new THREE.Vector3(b.x * WORLD_SCALE, 0.8, -b.d * WORLD_SCALE),
+              new THREE.Vector3((Math.random() - 0.5) * 11, 3 + Math.random() * 6, (Math.random() - 0.5) * 11),
+              0xf0fdff,
+              1.1,
+              0.65,
+              false
+            );
+          }
         }
       }
     }
@@ -962,6 +2309,7 @@ function update(rawDt) {
           state.gatesCleared++;
           state.combo++;
           state.maxCombo = Math.max(state.maxCombo, state.combo);
+          if (g.stripMat) g.stripMat.opacity = 0.65;
           if (g.isRed) {
             state.redCleared++;
             state.bonusTime += 4.0;
@@ -973,11 +2321,23 @@ function update(rawDt) {
             shell.sfx.chime(state.combo);
             addFloater(g.x, g.d + 30, '✓ 绿门通过 -2.0s', '#34f5a8');
           }
-          // Speed kick on clean gate pass
           b.vd += 65;
+          // 3D celebration sparks
+          for (let k = 0; k < 14; k++) {
+            const a = (k / 14) * Math.PI * 2;
+            spawn3DSpray(
+              new THREE.Vector3(g.x * WORLD_SCALE, 2.2, -g.d * WORLD_SCALE),
+              new THREE.Vector3(Math.cos(a) * 7, 4 + Math.random() * 5, Math.sin(a) * 7),
+              g.isRed ? 0xfbbf24 : 0x34f5a8,
+              1.1,
+              0.7,
+              false
+            );
+          }
         } else {
           g.status = 'missed';
           g.flash = 1;
+          if (g.stripMat) g.stripMat.opacity = 0.08;
           if (!g.isRed) {
             state.penaltyTime += 2.0;
             state.combo = 0;
@@ -990,57 +2350,174 @@ function update(rawDt) {
       }
     }
 
-    // Finish line check!
     if (b.d >= state.world.lengthPx) {
       finishRace();
     }
-
-    // Wake ribbon
-    const sternX = b.x - Math.sin(b.heading) * 28;
-    const sternD = b.d - Math.cos(b.heading) * 28;
-    state.wake.push({ x: sternX, d: sternD, life: 1, w: 12 + Math.min(18, b.vd * 0.04) });
-    if (state.wake.length > 70) state.wake.shift();
   }
 
-  // Smooth camera tracking
+  // Smooth camera tracking (keep kayak heroically framed in lower center!)
   const lookAheadD = b.d + 70;
-  const targetCamX = b.x * 0.65 + riverCenterX(course, lookAheadD) * 0.35;
-  state.camX += (targetCamX - state.camX) * Math.min(1, dt * 6.5);
-  state.camD += (b.d - state.camD) * Math.min(1, dt * 12);
+  const targetCamX = b.x * 0.84 + riverCenterX(course, lookAheadD) * 0.16;
+  state.camX += (targetCamX - state.camX) * Math.min(1, dt * 7.5);
+  state.camD += (b.d - state.camD) * Math.min(1, dt * 11);
 
   // Decay boat animations & meters
-  b.leftAnim = Math.max(0, b.leftAnim - dt * 3.8);
-  b.rightAnim = Math.max(0, b.rightAnim - dt * 3.8);
-  b.doubleAnim = Math.max(0, b.doubleAnim - dt * 2.8);
+  if (state.phase === 'racing' || state.phase === 'countdown') {
+    b.leftAnim = Math.max(0, b.leftAnim - dt * 3.8);
+    b.rightAnim = Math.max(0, b.rightAnim - dt * 3.8);
+    b.doubleAnim = Math.max(0, b.doubleAnim - dt * 2.8);
+  }
   b.leftMeter = Math.max(0, b.leftMeter - dt * 2.4);
   b.rightMeter = Math.max(0, b.rightMeter - dt * 2.4);
   b.hitFlash = Math.max(0, b.hitFlash - dt * 3.0);
   b.surgeTimer = Math.max(0, b.surgeTimer - dt);
 
-  // Particles update
-  for (let i = state.wake.length - 1; i >= 0; i--) {
-    state.wake[i].life -= dt * 1.1;
-    if (state.wake[i].life <= 0) state.wake.splice(i, 1);
-  }
-  for (let i = state.splashes.length - 1; i >= 0; i--) {
-    const s = state.splashes[i];
-    s.x += s.vx * dt;
-    s.d += s.vd * dt;
-    s.life -= dt * 2.2;
-    if (s.life <= 0) state.splashes.splice(i, 1);
-  }
-  for (let i = state.ripples.length - 1; i >= 0; i--) {
-    const r = state.ripples[i];
-    r.r += (r.maxR - r.r) * dt * 4.5;
-    r.life -= dt * 1.4;
-    if (r.life <= 0) state.ripples.splice(i, 1);
-  }
   for (let i = state.floaters.length - 1; i >= 0; i--) {
     const f = state.floaters[i];
-    f.d += 45 * dt;
+    f.yOff += 4.2 * dt;
     f.life -= dt;
     if (f.life <= 0) state.floaters.splice(i, 1);
   }
+
+  // Emit continuous trailing 3D stern wake foam
+  wakeEmitAccum += dt;
+  if (wakeEmitAccum > 0.055) {
+    wakeEmitAccum = 0;
+    const sternX = (b.x - Math.sin(b.heading) * 24) * WORLD_SCALE;
+    const sternZ = -(b.d - Math.cos(b.heading) * 24) * WORLD_SCALE;
+    spawn3DSpray(
+      new THREE.Vector3(sternX + (Math.random() - 0.5) * 0.6, 0.23, sternZ),
+      new THREE.Vector3((Math.random() - 0.5) * 0.7, 0, 2.2),
+      0xdcf8ff,
+      1.7 + Math.min(1.8, Math.abs(b.vd) * 0.004),
+      0.72,
+      true
+    );
+  }
+
+  // Update 3D Canyon, River, Visible Scenery & Animated Entities
+  const camDM = state.camD * WORLD_SCALE;
+  updateCanyonMesh(course, camDM);
+  updateRiverMesh(course, camDM, state.time);
+  syncVisibleWorldEntities(course);
+
+  if (state.world) {
+    // Animate hanging slalom poles swaying in alpine breeze
+    for (const g of state.world.gates) {
+      if (!g.mesh) continue;
+      const sway = Math.sin(state.time * 2.4 + g.id * 1.1) * 0.06;
+      if (g.poleL) g.poleL.rotation.z = sway;
+      if (g.poleR) g.poleR.rotation.z = -sway * 0.85;
+    }
+    // Animate foaming rock rings
+    for (const rk of state.world.rocks) {
+      if (!rk.foamRing) continue;
+      const pulse = 1 + Math.sin(state.time * 6.5 + rk.d * 0.04) * 0.09;
+      rk.foamRing.scale.set(pulse, pulse, 1);
+    }
+    // Animate boost chutes racing chevrons
+    for (const ch of state.world.chutes) {
+      if (!ch.chevrons) continue;
+      for (let i = 0; i < ch.chevrons.length; i++) {
+        const frac = (state.time * 1.35 + i / ch.chevrons.length) % 1;
+        ch.chevrons[i].position.z = (0.5 - frac) * ch.hM * 0.86;
+      }
+    }
+    // Animate whirlpools spinning
+    for (const wp of state.world.whirlpools) {
+      if (wp.mesh) wp.mesh.rotation.y = -state.time * 2.6 * wp.dir + wp.phase;
+    }
+  }
+
+  // Animate soaring alpine birds
+  for (const bird of soaringBirds) {
+    bird.mixer.update(dt);
+    bird.distM += bird.speed * dt;
+    if (bird.distM < camDM - 25) {
+      bird.distM = camDM + 240 + Math.random() * 140;
+      bird.baseX = riverCenterX(course, bird.distM * PX_PER_M) * WORLD_SCALE + (Math.random() - 0.5) * 44;
+    }
+    bird.mesh.position.set(
+      bird.baseX + Math.sin(state.time * 0.65 + bird.phase) * 14,
+      bird.baseY + Math.cos(state.time * 0.85 + bird.phase) * 2.5,
+      -bird.distM
+    );
+    bird.mesh.rotation.z = -Math.cos(state.time * 0.65 + bird.phase) * 0.22;
+  }
+
+  // Position & Animate 3D Hero Kayak + Dipping Paddles
+  const bxM = b.x * WORLD_SCALE;
+  const bzM = -b.d * WORLD_SCALE;
+  const bobY = 0.22 + Math.sin(state.time * 5.2 + b.d * 0.03) * 0.14;
+  boatRoot.position.set(bxM, bobY, bzM);
+
+  const targetRoll = (b.rightAnim - b.leftAnim) * 0.14 - b.omega * 0.08 + Math.sin(state.time * 3.8) * 0.03;
+  const targetPitch = Math.min(0.14, Math.max(-0.08, (b.surgeTimer > 0 ? 0.1 : 0) + Math.cos(state.time * 4.5) * 0.035));
+  b.visualRoll += (targetRoll - b.visualRoll) * Math.min(1, dt * 10);
+  b.visualPitch += (targetPitch - b.visualPitch) * Math.min(1, dt * 10);
+
+  // +heading turns RIGHT (+X) -> Three.js rotation.y = -b.heading!
+  boatAttitude.rotation.set(b.visualPitch, -b.heading, b.visualRoll);
+
+  // Left & Right 3D Paddle Dip & Power Pull Sweep Animation!
+  // Handle is anchored at gunwale oarlock pivot; blade dips deep into whitewater (-Y) and sweeps forward (+rotX) -> back (-rotX)!
+  const lActive = b.leftAnim > 0.02;
+  const rActive = b.rightAnim > 0.02;
+  const lPhase = (1 - b.leftAnim) * Math.PI; // 0 = forward catch, PI/2 = deep pull, PI = recovery
+  const rPhase = (1 - b.rightAnim) * Math.PI;
+  leftPaddlePivot.rotation.set(
+    lActive ? Math.cos(lPhase) * 0.58 : -0.06,
+    0,
+    lActive ? Math.sin(lPhase) * 0.28 : 0
+  );
+  leftPaddlePivot.position.y = 1.32 - (lActive ? Math.sin(lPhase) * 0.34 : 0);
+
+  rightPaddlePivot.rotation.set(
+    rActive ? Math.cos(rPhase) * 0.58 : -0.06,
+    0,
+    rActive ? -Math.sin(rPhase) * 0.28 : 0
+  );
+  rightPaddlePivot.position.y = 1.32 - (rActive ? Math.sin(rPhase) * 0.34 : 0);
+
+  // Impact flash tint on hull
+  for (const hm of boatHitMaterials) {
+    if (hm.mat.emissive) {
+      if (b.hitFlash > 0.05) hm.mat.emissive.setRGB(b.hitFlash * 0.7, b.hitFlash * 0.12, b.hitFlash * 0.12);
+      else hm.mat.emissive.copy(hm.origEmissive);
+    }
+  }
+
+  // Surge aura & bow spray intensity
+  surgeRingMesh.visible = b.surgeTimer > 0.01;
+  if (surgeRingMesh.visible) {
+    const sc = 1 + (0.35 - b.surgeTimer) * 1.4;
+    surgeRingMesh.scale.set(sc, sc, 1);
+    surgeRingMesh.material.opacity = Math.min(0.85, b.surgeTimer * 2.4);
+  }
+  const spdRatio = Math.min(1, Math.hypot(b.vx, b.vd) / 360);
+  bowWakeMat.opacity = 0.3 + spdRatio * 0.52;
+  const wakeScale = 0.8 + spdRatio * 0.55;
+  bowWakeL.scale.set(wakeScale, wakeScale, 1);
+  bowWakeR.scale.set(wakeScale, wakeScale, 1);
+
+  // Chase Camera positioned cleanly behind & above kayak looking down the alpine whitewater canyon!
+  const targetFov = b.surgeTimer > 0 ? 64 : 56 + spdRatio * 5;
+  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+  camera.updateProjectionMatrix();
+
+  const shX = state.shake > 0.2 ? (Math.random() - 0.5) * state.shake * 0.09 : 0;
+  const shY = state.shake > 0.2 ? (Math.random() - 0.5) * state.shake * 0.09 : 0;
+  const camWorldX = state.camX * WORLD_SCALE;
+  const camWorldZ = -state.camD * WORLD_SCALE;
+  const lookAheadX = (b.x * 0.62 + riverCenterX(course, state.camD + 240) * 0.38) * WORLD_SCALE;
+
+  camera.position.set(camWorldX + shX, 8.6 + shY, camWorldZ + 15.8);
+  camera.lookAt(lookAheadX, 1.5, camWorldZ - 32);
+
+  // Keep sky dome & sun shadow frustum centered on player
+  skyDome.position.set(camWorldX, 0, camWorldZ);
+  sunLight.position.set(camWorldX + 42, 84, camWorldZ - 26);
+  sunLight.target.position.set(bxM, 0, bzM - 18);
 
   // Update DOM HUD
   if (state.phase === 'racing' || state.phase === 'countdown') {
@@ -1059,569 +2536,77 @@ function update(rawDt) {
   }
 }
 
-// World -> Screen helpers
-function toScreenX(wx) {
-  return W * 0.5 + (wx - state.camX);
-}
-function toScreenY(wd) {
-  return H * 0.72 - (wd - state.camD);
-}
+// ==================== 2D HUD OVERLAY (GATE BADGES, FLOATERS, COUNTDOWN, CONFETTI) ====================
 
-// Rendering
-function drawRiverAndCanyon(course) {
-  // Base canyon rock bed
-  ctx.fillStyle = course.bankColor;
-  ctx.fillRect(0, 0, W, H);
+const projVec = new THREE.Vector3();
 
-  const step = 28;
-  const startD = Math.floor((state.camD - H * 0.4) / step) * step;
-  const endD = state.camD + H * 0.92;
-
-  const leftPts = [];
-  const rightPts = [];
-  for (let d = startD; d <= endD; d += step) {
-    const cx = riverCenterX(course, d);
-    const hw = riverHalfW(course, d);
-    leftPts.push([toScreenX(cx - hw), toScreenY(d)]);
-    rightPts.push([toScreenX(cx + hw), toScreenY(d)]);
-  }
-
-  // Outer canyon rocky ledge
-  ctx.beginPath();
-  for (let i = 0; i < leftPts.length; i++) {
-    const [x, y] = leftPts[i];
-    if (i === 0) ctx.moveTo(x - 24, y);
-    else ctx.lineTo(x - 24, y);
-  }
-  for (let i = rightPts.length - 1; i >= 0; i--) {
-    const [x, y] = rightPts[i];
-    ctx.lineTo(x + 24, y);
-  }
-  ctx.closePath();
-  ctx.fillStyle = '#334155';
-  ctx.fill();
-
-  // Main Water Channel polygon
-  ctx.save();
-  ctx.beginPath();
-  for (let i = 0; i < leftPts.length; i++) {
-    const [x, y] = leftPts[i];
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  for (let i = rightPts.length - 1; i >= 0; i--) {
-    const [x, y] = rightPts[i];
-    ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-
-  const waterGrad = ctx.createLinearGradient(0, 0, 0, H);
-  waterGrad.addColorStop(0, course.waterMid);
-  waterGrad.addColorStop(0.5, course.waterTop);
-  waterGrad.addColorStop(1, '#083344');
-  ctx.fillStyle = waterGrad;
-  ctx.fill();
-
-  // Clip sparkling current trails & rapids inside river!
-  ctx.clip();
-
-  // Real Kenney tiled deep water texture scrolling smoothly with river current!
-  const waterTileSize = 84;
-  const waterOffX = ((-state.camX) % waterTileSize + waterTileSize) % waterTileSize;
-  const waterOffY = ((state.camD + state.time * course.currentBase * 0.55) % waterTileSize + waterTileSize) % waterTileSize;
-  ART.fillTiled(
-    ctx,
-    'waterDeep',
-    waterOffX - waterTileSize,
-    waterOffY - waterTileSize,
-    W + waterTileSize * 2,
-    H + waterTileSize * 2,
-    waterTileSize,
-    0.34
-  );
-
-  // Animated scrolling current trails
-  ctx.strokeStyle = 'rgba(186, 230, 253, 0.20)';
-  ctx.lineWidth = 2;
-  const flowShift = (state.time * course.currentBase * 0.85) % 90;
-  for (let d = startD - 90; d <= endD + 90; d += 90) {
-    const wd = d + flowShift;
-    const cx = riverCenterX(course, wd);
-    const hw = riverHalfW(course, wd);
-    const slope = riverSlope(course, wd);
-    for (let lane = -0.7; lane <= 0.71; lane += 0.35) {
-      const sx = toScreenX(cx + lane * hw + Math.sin(wd * 0.02 + lane * 4) * 14);
-      const sy = toScreenY(wd);
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx - slope * 28, sy + 36);
-      ctx.stroke();
-    }
-  }
-
-  // Sparkling sunlight glints
-  ctx.fillStyle = 'rgba(224, 242, 254, 0.36)';
-  for (let d = startD; d <= endD; d += 72) {
-    const cx = riverCenterX(course, d);
-    const hw = riverHalfW(course, d);
-    const gx = cx + Math.sin(d * 0.31 + state.time * 2.2) * hw * 0.72;
-    const sx = toScreenX(gx);
-    const sy = toScreenY(d);
-    const pulse = 1.5 + Math.sin(state.time * 6 + d) * 1.4;
-    if (pulse > 1.2) {
-      ctx.beginPath();
-      ctx.arc(sx, sy, pulse, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // Boost chutes inside river
-  if (state.world) {
-    for (const ch of state.world.chutes) {
-      const sy = toScreenY(ch.d);
-      if (sy < -200 || sy > H + 200) continue;
-      const sx = toScreenX(ch.x);
-      ctx.save();
-      ctx.translate(sx, sy);
-      const g = ctx.createLinearGradient(0, ch.h / 2, 0, -ch.h / 2);
-      g.addColorStop(0, 'rgba(45, 212, 191, 0.05)');
-      g.addColorStop(0.5, 'rgba(56, 189, 248, 0.32)');
-      g.addColorStop(1, 'rgba(52, 245, 168, 0.05)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.roundRect(-ch.w / 2, -ch.h / 2, ch.w, ch.h, 24);
-      ctx.fill();
-
-      // Animated chevrons pointing downstream (up on screen)
-      ctx.strokeStyle = 'rgba(204, 251, 241, 0.78)';
-      ctx.lineWidth = 3;
-      const anim = (state.time * 95) % 36;
-      for (let k = -2; k <= 2; k++) {
-        const cy = k * 36 - anim + 18;
-        if (Math.abs(cy) > ch.h * 0.44) continue;
-        ctx.beginPath();
-        ctx.moveTo(-16, cy + 10);
-        ctx.lineTo(0, cy - 6);
-        ctx.lineTo(16, cy + 10);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-  }
-
-  ctx.restore(); // end river clip
-
-  // Foaming shoreline edges
-  ctx.strokeStyle = 'rgba(224, 242, 254, 0.65)';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  leftPts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-  ctx.stroke();
-  ctx.beginPath();
-  rightPts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-  ctx.stroke();
+function projectToScreen(wx, wy, wz) {
+  projVec.set(wx, wy, wz).project(camera);
+  if (projVec.z > 1) return null;
+  return {
+    x: (projVec.x * 0.5 + 0.5) * viewW,
+    y: (-projVec.y * 0.5 + 0.5) * viewH,
+  };
 }
 
-function drawWorldEntities(course) {
-  if (!state.world) return;
+function renderHudOverlay() {
+  hctx.clearRect(0, 0, viewW, viewH);
 
-  // Finish Line Banner
-  const finY = toScreenY(state.world.lengthPx);
-  if (finY > -120 && finY < H + 120) {
-    const fcx = riverCenterX(course, state.world.lengthPx);
-    const fhw = riverHalfW(course, state.world.lengthPx);
-    const x1 = toScreenX(fcx - fhw);
-    const x2 = toScreenX(fcx + fhw);
-    const sq = 18;
-    const cols = Math.ceil((x2 - x1) / sq);
-    for (let c = 0; c < cols; c++) {
-      for (let r = 0; r < 2; r++) {
-        ctx.fillStyle = (c + r) % 2 === 0 ? '#ffffff' : '#0f172a';
-        ctx.fillRect(x1 + c * sq, finY - sq + r * sq, Math.min(sq, x2 - (x1 + c * sq)), sq);
-      }
-    }
-    ctx.fillStyle = '#fef08a';
-    ctx.font = '900 18px -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('🏁 SPRINT FINISH · 冲刺终点 🏁', (x1 + x2) / 2, finY - 26);
-  }
+  // Crisp projected gate tags for upcoming slalom gates within 180m!
+  if (state.world && (state.phase === 'racing' || state.phase === 'countdown')) {
+    const b = state.boat;
+    for (const g of state.world.gates) {
+      if (g.status !== 'pending') continue;
+      const distAheadPx = g.d - b.d;
+      if (distAheadPx < 30 || distAheadPx > 1450) continue;
+      const sc = projectToScreen(g.x * WORLD_SCALE, 10.9, -g.d * WORLD_SCALE);
+      if (!sc || sc.x < -60 || sc.x > viewW + 60 || sc.y < 52 || sc.y > viewH - 40) continue;
 
-  // Whirlpools
-  for (const wp of state.world.whirlpools) {
-    const sy = toScreenY(wp.d);
-    if (sy < -100 || sy > H + 100) continue;
-    const sx = toScreenX(wp.x);
-    ctx.save();
-    ctx.translate(sx, sy);
-    ctx.rotate(state.time * 2.8 * wp.dir + wp.phase);
-    const rg = ctx.createRadialGradient(0, 0, 4, 0, 0, wp.r);
-    rg.addColorStop(0, 'rgba(6, 24, 38, 0.85)');
-    rg.addColorStop(0.55, 'rgba(14, 116, 144, 0.45)');
-    rg.addColorStop(1, 'rgba(186, 230, 253, 0)');
-    ctx.fillStyle = rg;
-    ctx.beginPath();
-    ctx.arc(0, 0, wp.r, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Spiral arms
-    ctx.strokeStyle = 'rgba(224, 242, 254, 0.65)';
-    ctx.lineWidth = 2.2;
-    for (let arm = 0; arm < 3; arm++) {
-      ctx.beginPath();
-      const baseA = (arm * Math.PI * 2) / 3;
-      for (let t = 0.15; t <= 1; t += 0.08) {
-        const a = baseA + t * 3.1 * wp.dir;
-        const rad = t * wp.r * 0.92;
-        const px = Math.cos(a) * rad;
-        const py = Math.sin(a) * rad;
-        if (t === 0.15) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  // Foaming Rocks (real Kenney painted river boulders + whitewater foam crests)
-  for (let rkIdx = 0; rkIdx < state.world.rocks.length; rkIdx++) {
-    const rk = state.world.rocks[rkIdx];
-    const sy = toScreenY(rk.d);
-    if (sy < -90 || sy > H + 90) continue;
-    const sx = toScreenX(rk.x);
-    ctx.save();
-    ctx.translate(sx, sy);
-
-    // Upstream whitewater foam crest (downstream is UP on screen, so upstream water hits bottom edge!)
-    const foamPulse = 1 + Math.sin(state.time * 7 + rk.d) * 0.12;
-    if (!ART.draw(ctx, 'splash', 0, rk.r * 0.45, rk.r * 2.8 * foamPulse, rk.r * 1.75 * foamPulse, { alpha: 0.55 })) {
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.58)';
-      ctx.beginPath();
-      ctx.ellipse(0, rk.r * 0.45, rk.r * 1.2 * foamPulse, rk.r * 0.65, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const label = g.isRed ? '红门 -4s' : '绿门 -2s';
+      const distM = Math.round(distAheadPx / PX_PER_M);
+      hctx.save();
+      hctx.font = '800 12px -apple-system, sans-serif';
+      const text = `${label} · ${distM}m`;
+      const tw = hctx.measureText(text).width + 16;
+      hctx.fillStyle = g.isRed ? 'rgba(159, 18, 57, 0.85)' : 'rgba(6, 95, 70, 0.85)';
+      hctx.strokeStyle = g.isRed ? '#fda4af' : '#6ee7b7';
+      hctx.lineWidth = 1.5;
+      hctx.beginPath();
+      hctx.roundRect(sc.x - tw * 0.5, sc.y - 12, tw, 22, 11);
+      hctx.fill();
+      hctx.stroke();
+      hctx.fillStyle = '#ffffff';
+      hctx.textAlign = 'center';
+      hctx.textBaseline = 'middle';
+      hctx.fillText(text, sc.x, sc.y - 1);
+      hctx.restore();
     }
 
-    // Real painted Kenney boulder sprite (procedural polygon fallback ONLY while loading)
-    const rockKey = `rock${rkIdx % 3}`;
-    if (!ART.drawFit(ctx, rockKey, 0, 0, rk.r * 2.28, { rot: rk.rot })) {
-      ctx.rotate(rk.rot);
-      ctx.fillStyle = course.rockColor;
-      ctx.beginPath();
-      for (let i = 0; i < rk.sides; i++) {
-        const a = (i * Math.PI * 2) / rk.sides;
-        const rad = rk.r * rk.shape[i % rk.shape.length];
-        const px = Math.cos(a) * rad;
-        const py = Math.sin(a) * rad;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fill();
-
-      // Top highlight
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
-      ctx.beginPath();
-      ctx.arc(-rk.r * 0.22, -rk.r * 0.22, rk.r * 0.48, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  // Wake ribbon & oar ripples (real Kenney whitewater foam & water ripple textures)
-  for (const r of state.ripples) {
-    const rx = toScreenX(r.x);
-    const ry = toScreenY(r.d);
-    if (!ART.draw(ctx, 'ripple', rx, ry, r.r * 2.45, r.r * 2.45, { alpha: Math.max(0, r.life * 0.65), additive: true })) {
-      ctx.strokeStyle = `rgba(224, 242, 254, ${Math.max(0, r.life * 0.55)})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(rx, ry, r.r, 0, Math.PI * 2);
-      ctx.stroke();
+    // Subtle speed-surge edge vignette
+    if (b.surgeTimer > 0.02) {
+      const grad = hctx.createRadialGradient(viewW * 0.5, viewH * 0.5, viewW * 0.28, viewW * 0.5, viewH * 0.5, viewW * 0.65);
+      grad.addColorStop(0, 'rgba(45, 212, 191, 0)');
+      grad.addColorStop(1, `rgba(45, 212, 191, ${Math.min(0.28, b.surgeTimer * 0.72)})`);
+      hctx.fillStyle = grad;
+      hctx.fillRect(0, 0, viewW, viewH);
     }
   }
 
-  if (state.wake.length > 2) {
-    const hasSplashTex = Boolean(ART.get('splash'));
-    for (let i = 1; i < state.wake.length; i++) {
-      const w0 = state.wake[i - 1];
-      const w1 = state.wake[i];
-      if (hasSplashTex) {
-        if (i % 2 === 0 || i === state.wake.length - 1) {
-          const foamSz = Math.max(12, w1.w * w1.life * 3.0);
-          ART.draw(ctx, 'splash', toScreenX(w1.x), toScreenY(w1.d), foamSz, foamSz, {
-            rot: i * 0.9,
-            alpha: Math.max(0, w1.life * 0.42),
-          });
-        }
-      } else {
-        ctx.strokeStyle = `rgba(224, 242, 254, ${Math.max(0, w1.life * 0.38)})`;
-        ctx.lineWidth = w1.w * w1.life;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(toScreenX(w0.x), toScreenY(w0.d));
-        ctx.lineTo(toScreenX(w1.x), toScreenY(w1.d));
-        ctx.stroke();
-      }
-    }
-  }
-
-  // Slalom Gates (overhead cables + hanging poles)
-  for (const g of state.world.gates) {
-    const sy = toScreenY(g.d);
-    if (sy < -80 || sy > H + 80) continue;
-    const rcx = riverCenterX(course, g.d);
-    const rhw = riverHalfW(course, g.d);
-    const bankL = toScreenX(rcx - rhw - 12);
-    const bankR = toScreenX(rcx + rhw + 12);
-    const gxL = toScreenX(g.x - g.halfW);
-    const gxR = toScreenX(g.x + g.halfW);
-
-    // Overhead wire
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(bankL, sy);
-    ctx.lineTo(bankR, sy);
-    ctx.stroke();
-
-    // Glowing pass corridor
-    const baseCol = g.isRed ? '251, 113, 133' : '52, 245, 168';
-    const alpha = g.status === 'cleared' ? 0.35 : g.status === 'missed' ? 0.08 : 0.22;
-    ctx.fillStyle = `rgba(${baseCol}, ${alpha})`;
-    ctx.fillRect(gxL, sy - 10, gxR - gxL, 20);
-
-    // Twin hanging poles
-    for (const px of [gxL, gxR]) {
-      ctx.fillStyle = g.isRed ? '#f43f5e' : '#10b981';
-      ctx.beginPath();
-      ctx.arc(px, sy, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(px, sy, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Gate tag
-    ctx.fillStyle = g.isRed ? '#fecdd3' : '#a7f3d0';
-    ctx.font = '800 11px -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(g.isRed ? '红门 -4s' : '绿门 -2s', (gxL + gxR) / 2, sy - 14);
-  }
-
-  // Bank Pine Trees (assembled seamlessly from real Kenney foliagePack_leaves sprites!)
-  const f0 = ART.get('foliage0');
-  const f1 = ART.get('foliage1');
-  const f2 = ART.get('foliage2');
-  const f3 = ART.get('foliage3');
-  for (let tIdx = 0; tIdx < state.world.trees.length; tIdx++) {
-    const t = state.world.trees[tIdx];
-    const sy = toScreenY(t.d);
-    if (sy < -60 || sy > H + 60) continue;
-    const sx = toScreenX(t.x);
-
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-    ctx.beginPath();
-    ctx.arc(sx + 5, sy + 6, t.r * 1.05, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (f0 && f1) {
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(t.shade * Math.PI * 2);
-      const q = t.r * 1.2;
-      // 4 seamlessly joined Kenney scalloped foliage quadrants form a complete top-down canopy
-      ctx.drawImage(f0, -q, -q, q + 0.6, q + 0.6);
-      ctx.drawImage(f1, 0, -q, q + 0.6, q + 0.6);
-      ctx.save();
-      ctx.rotate(Math.PI);
-      ctx.drawImage(f0, -q, -q, q + 0.6, q + 0.6);
-      ctx.drawImage(f1, 0, -q, q + 0.6, q + 0.6);
-      ctx.restore();
-
-      // Inner layered canopy detail using foliagePack_leaves_005 & 007 clipped cleanly to crown
-      const accentLeaf = tIdx % 2 === 0 ? f2 : f3;
-      if (accentLeaf) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(0, 0, t.r * 0.72, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.globalAlpha = 0.52;
-        ctx.rotate(0.8 + t.shade * 2.1);
-        const iq = t.r * 0.85;
-        ctx.drawImage(accentLeaf, -iq, -iq, iq * 2, iq * 2);
-        ctx.restore();
-      }
-      if (t.shade > 0.5) {
-        ctx.fillStyle = 'rgba(6, 42, 24, 0.24)';
-        ctx.beginPath();
-        ctx.arc(0, 0, t.r * 0.96, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    } else {
-      ctx.fillStyle = t.shade > 0.5 ? '#14532d' : '#166534';
-      ctx.beginPath();
-      ctx.arc(sx, sy, t.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#22c55e';
-      ctx.globalAlpha = 0.28;
-      ctx.beginPath();
-      ctx.arc(sx - t.r * 0.25, sy - t.r * 0.25, t.r * 0.55, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  // Whitewater oar splash spray particles (real Kenney smoke_01 particle texture)
-  for (const s of state.splashes) {
-    const px = toScreenX(s.x);
-    const py = toScreenY(s.d);
-    const sz = s.r * 6.8;
-    if (!ART.draw(ctx, 'splash', px, py, sz, sz, { rot: s.x * 0.08 + s.d * 0.08, alpha: Math.max(0, s.life * 0.86), additive: true })) {
-      ctx.fillStyle = '#e0f2fe';
-      ctx.globalAlpha = Math.max(0, s.life);
-      ctx.beginPath();
-      ctx.arc(px, py, s.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.globalAlpha = 1;
-}
-
-function drawKayak() {
-  if (!state.world) return;
-  const b = state.boat;
-  const sx = toScreenX(b.x);
-  const sy = toScreenY(b.d);
-
-  ctx.save();
-  ctx.translate(sx, sy);
-  ctx.rotate(b.heading);
-
-  // Surge aura
-  if (b.surgeTimer > 0) {
-    if (!ART.draw(ctx, 'ripple', 0, 0, 74, 118, { alpha: Math.min(1, b.surgeTimer * 2.1), additive: true })) {
-      ctx.strokeStyle = `rgba(94, 234, 212, ${b.surgeTimer * 2})`;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 26, 46, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  }
-
-  // Bow foam spray
-  if (!ART.draw(ctx, 'splash', 0, -34, 48, 42, { rot: state.time * 3.5, alpha: 0.72, additive: true })) {
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
-    ctx.beginPath();
-    ctx.moveTo(0, -40);
-    ctx.quadraticCurveTo(-14, -22, -16, -8);
-    ctx.quadraticCurveTo(-6, -24, 0, -34);
-    ctx.quadraticCurveTo(6, -24, 16, -8);
-    ctx.quadraticCurveTo(14, -22, 0, -40);
-    ctx.fill();
-  }
-
-  // Kayak shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-  ctx.beginPath();
-  ctx.ellipse(5, 8, 19, 38, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Real painted Kenney watercraft sprite aligned cleanly to bow heading (-Y)
-  const drewBoat = ART.draw(ctx, 'watercraft', 0, 0, 172, 172, { rot: 1.064 });
-  if (!drewBoat) {
-    // Procedural fallback ONLY while sprite loads
-    ctx.fillStyle = b.hitFlash > 0.2 ? '#fca5a5' : '#f97316';
-    ctx.beginPath();
-    ctx.moveTo(0, -38);
-    ctx.quadraticCurveTo(16, -14, 14, 10);
-    ctx.quadraticCurveTo(11, 28, 0, 36);
-    ctx.quadraticCurveTo(-11, 28, -14, 10);
-    ctx.quadraticCurveTo(-16, -14, 0, -38);
-    ctx.closePath();
-    ctx.fill();
-
-    // Deck racing stripe
-    ctx.fillStyle = '#fde047';
-    ctx.beginPath();
-    ctx.moveTo(0, -34);
-    ctx.lineTo(4, -10);
-    ctx.lineTo(-4, -10);
-    ctx.closePath();
-    ctx.fill();
-
-    // Cockpit opening
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.ellipse(0, 2, 9, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (b.hitFlash > 0.15) {
-    // Impact flash highlight over watercraft on rock/bank collision
-    ctx.fillStyle = `rgba(252, 165, 165, ${Math.min(0.65, b.hitFlash * 0.6)})`;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 22, 38, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Animated Double-Bladed Paddle (gives crisp left/right/double stroke feedback!)
-  const leftSweep = Math.sin(b.leftAnim * Math.PI) * 18;
-  const rightSweep = Math.sin(b.rightAnim * Math.PI) * 18;
-  const paddleTilt = (rightSweep - leftSweep) * 0.025;
-
-  ctx.save();
-  ctx.translate(0, -2 + (leftSweep + rightSweep) * 0.35);
-  ctx.rotate(paddleTilt);
-  // Shaft
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.moveTo(-46, 0);
-  ctx.lineTo(46, 0);
-  ctx.stroke();
-  // Left Blade
-  ctx.fillStyle = b.leftAnim > 0.1 ? '#34f5a8' : '#38bdf8';
-  ctx.beginPath();
-  ctx.ellipse(-48, 0, 10, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Right Blade
-  ctx.fillStyle = b.rightAnim > 0.1 ? '#34f5a8' : '#38bdf8';
-  ctx.beginPath();
-  ctx.ellipse(48, 0, 10, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  if (!drewBoat) {
-    // Paddler Lifejacket & Helmet (procedural fallback only)
-    ctx.fillStyle = '#0ea5e9';
-    ctx.beginPath();
-    ctx.ellipse(0, 3, 10, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.arc(0, 1, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#14b8a6';
-    ctx.fillRect(-5, -4, 10, 3);
-  }
-
-  ctx.restore();
-}
-
-function drawFloatersAndOverlays() {
-  // Floating world texts
+  // Floating 3D-projected feedback callouts
   for (const f of state.floaters) {
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, f.life);
-    ctx.font = '800 16px -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(4, 18, 26, 0.85)';
-    const sx = toScreenX(f.x);
-    const sy = toScreenY(f.d);
-    ctx.strokeText(f.text, sx, sy);
-    ctx.fillStyle = f.color;
-    ctx.fillText(f.text, sx, sy);
-    ctx.restore();
+    const sc = projectToScreen(f.x * WORLD_SCALE, f.yOff, -f.d * WORLD_SCALE);
+    const sx = sc ? Math.max(90, Math.min(viewW - 90, sc.x)) : viewW * 0.5;
+    const sy = sc ? Math.max(90, Math.min(viewH - 90, sc.y)) : viewH * 0.34;
+    hctx.save();
+    hctx.globalAlpha = Math.min(1, f.life / 0.35);
+    hctx.font = '900 22px -apple-system, sans-serif';
+    hctx.textAlign = 'center';
+    hctx.lineWidth = 5;
+    hctx.strokeStyle = 'rgba(4, 18, 26, 0.88)';
+    hctx.strokeText(f.text, sx, sy);
+    hctx.fillStyle = f.color;
+    hctx.fillText(f.text, sx, sy);
+    hctx.restore();
   }
 
   // Countdown overlay
@@ -1629,54 +2614,44 @@ function drawFloatersAndOverlays() {
     const num = Math.max(1, Math.ceil(state.countdown));
     const frac = state.countdown - Math.floor(state.countdown);
     const scale = 1 + frac * 0.45;
-    ctx.save();
-    ctx.translate(W * 0.5, H * 0.42);
-    ctx.scale(scale, scale);
-    ctx.font = '900 96px -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = 'rgba(4, 21, 28, 0.85)';
-    ctx.strokeText(String(num), 0, 0);
-    ctx.fillStyle = '#5eead4';
-    ctx.fillText(String(num), 0, 0);
-    ctx.restore();
+    hctx.save();
+    hctx.translate(viewW * 0.5, viewH * 0.42);
+    hctx.scale(scale, scale);
+    hctx.font = '900 96px -apple-system, sans-serif';
+    hctx.textAlign = 'center';
+    hctx.textBaseline = 'middle';
+    hctx.lineWidth = 10;
+    hctx.strokeStyle = 'rgba(4, 21, 28, 0.85)';
+    hctx.strokeText(String(num), 0, 0);
+    hctx.fillStyle = '#5eead4';
+    hctx.fillText(String(num), 0, 0);
+    hctx.restore();
   }
 
   // Finish Confetti
   for (const c of state.confetti) {
-    ctx.save();
-    ctx.translate(c.x, c.y);
-    ctx.rotate(c.rot);
-    ctx.fillStyle = c.color;
-    ctx.globalAlpha = Math.min(1, c.life);
-    ctx.fillRect(-c.size / 2, -c.size / 3, c.size, c.size * 0.66);
-    ctx.restore();
+    hctx.save();
+    hctx.translate(c.x, c.y);
+    hctx.rotate(c.rot);
+    hctx.fillStyle = c.color;
+    hctx.globalAlpha = Math.min(1, c.life);
+    hctx.fillRect(-c.size / 2, -c.size / 3, c.size, c.size * 0.66);
+    hctx.restore();
   }
-  ctx.globalAlpha = 1;
 }
 
-function render() {
-  const course = COURSES[state.courseId];
-  ctx.save();
-  if (state.shake > 0.2) {
-    ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
-  }
-  drawRiverAndCanyon(course);
-  drawWorldEntities(course);
-  drawKayak();
-  ctx.restore();
-  drawFloatersAndOverlays();
-}
+// ==================== BOOT & MAIN LOOP ====================
+
+renderLeaderboards(state.courseId);
+initPreviewCourse(state.courseId);
 
 let lastT = performance.now();
 function loop(now) {
+  requestAnimationFrame(loop);
   const dt = (now - lastT) / 1000;
   lastT = now;
   update(dt);
-  render();
-  requestAnimationFrame(loop);
+  renderer.render(scene, camera);
+  renderHudOverlay();
 }
-
-renderLeaderboards(state.courseId);
 requestAnimationFrame(loop);

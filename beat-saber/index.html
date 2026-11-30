@@ -3,13 +3,23 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>霓虹光剑音游 · Neon Saber — VoiceStick</title>
+  <title>3D 霓虹光剑音游 · Neon Saber 3D PBR — VoiceStick</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
-    <canvas id="gameCanvas" class="vs-canvas"></canvas>
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="bs-hud-canvas"></canvas>
+    <div id="beat-saber-loading" class="bs-loading-pill">⚔️ 正在载入 3D 赛博光剑舞台…</div>
   </div>
 
   <!-- Live Play HUD -->
@@ -58,7 +68,7 @@
   <!-- Start / Track Select Overlay -->
   <div class="vs-overlay" id="startOverlay">
     <div class="vs-card bs-card">
-      <div class="bs-kicker">SYNTHWAVE 3D TUNNEL · AUTO SINGLE / DUAL SABER</div>
+      <div class="bs-kicker">SYNTHWAVE 3D PBR TUNNEL · AUTO SINGLE / DUAL SABER</div>
       <h1>⚔️ 霓虹光剑音游</h1>
       <p class="bs-desc">
         按红蓝光块上的<strong>白色箭头方向</strong>高速挥剑劈裂，并<strong>左右侧倾</strong>躲避霓虹光墙！<br/>

@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>激流体感皮划艇 · RAPID KAYAKING</title>
+  <title>3D 激流体感皮划艇 · RAPID KAYAKING 3D PBR</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <main class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="ky-hud-canvas"></canvas>
+    <div id="kayaking-loading" class="ky-loading-pill">🛶 正在载入 3D 开源皮划艇与阿尔卑斯激流材质…</div>
   </main>
 
   <!-- Live Racing HUD -->

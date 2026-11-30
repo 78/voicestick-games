@@ -1,10 +1,37 @@
-/* Target Archery custom styles on top of shared game-shell.css */
+/* Target Archery 3D PBR custom styles on top of shared game-shell.css */
 :root {
   --vs-accent: #84cc16;
   --ar-lime: #a3e635;
   --ar-gold: #facc15;
   --ar-sky: #38bdf8;
   --ar-red: #f87171;
+}
+
+.ar-hud-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.ar-loading-pill {
+  position: fixed;
+  bottom: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(12, 24, 16, 0.88);
+  border: 1px solid rgba(163, 230, 53, 0.55);
+  color: #ecfccb;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
 }
 
 .ar-hud {

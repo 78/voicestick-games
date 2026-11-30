@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>居合切水果 · VoiceStick</title>
+  <title>居合切水果 3D · VoiceStick</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="fs-hud-canvas"></canvas>
+    <div id="fruit-loading" class="fs-loading-pill">⚔️ 正在载入 3D 居合道场与水果模型…</div>
   </div>
 
   <!-- Live In-Game HUD -->
@@ -53,9 +63,9 @@
   <div class="vs-overlay" id="overlay-start">
     <div class="vs-card fs-card">
       <div class="fs-emblem">⚔️🍉</div>
-      <h1>居合切水果</h1>
+      <h1>居合切水果 3D</h1>
       <p>
-        高速挥动 <strong>StickS3</strong> 沿手腕方向劈开漫天水果！<br />
+        高速挥动 <strong>StickS3</strong> 沿手腕方向劈开漫天 3D 水果！<br />
         按住 <strong>语音键 / Space</strong> 触发<strong>居合子弹时间蓄力</strong>，松手或快挥斩出全屏猩红一闪！
       </p>
       <div class="vs-pill-group" id="mode-selector">

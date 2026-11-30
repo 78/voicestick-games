@@ -3,13 +3,23 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>交响乐指挥家 · Maestro Conductor — VoiceStick</title>
+  <title>3D 交响乐指挥家 · Maestro Conductor 3D PBR — VoiceStick</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
-    <canvas id="gameCanvas" class="vs-canvas"></canvas>
+    <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="cond-hud-canvas"></canvas>
+    <div id="conductor-loading" class="cond-loading-pill">🎻 正在载入 3D 金色大厅交响乐团…</div>
   </div>
 
   <!-- Live Maestro HUD -->
@@ -75,7 +85,7 @@
   <!-- Start / Score Selection Overlay -->
   <div class="vs-overlay" id="startOverlay">
     <div class="vs-card cond-card">
-      <div class="cond-kicker">GOLDEN CONCERT HALL · 实时动态交响指挥</div>
+      <div class="cond-kicker">GOLDEN CONCERT HALL 3D PBR · 实时动态交响指挥</div>
       <h1>🎼 交响乐指挥家</h1>
       <p class="cond-desc">
         按屏幕光轨挥出 <strong>3/4 圆舞曲三角</strong> 或 <strong>4/4 进行曲十字</strong>：<br/>

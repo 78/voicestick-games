@@ -134,7 +134,10 @@ export class SixAxisTracker {
     this.roll = 0;
     this.pitch = 0;
     this.yaw = 0;
+    this.worldYawRate = 0;
     this.upright = 1;
+    this.quat = [1, 0, 0, 0]; // [w, x, y, z] body-to-world unit quaternion (Mahony AHRS)
+    this._mahonyErrInt = [0, 0, 0];
     this.gyro = [0, 0, 0];
     this.accel = [0, 1, 0];
     this.linAccel = [0, 0, 0];
@@ -149,12 +152,15 @@ export class SixAxisTracker {
     this.prevMs = null;
     this.lastDt = 0.01;
     this.quietSec = 0;
+    this._bootQuietSamples = 0;
     this.sampleCount = 0;
   }
 
   clearCalibration() {
     this.gripMatrix = [1, 0, 0, 0, 1, 0, 0, 0, 1];
     this.calibrated = false;
+    this.quat = [1, 0, 0, 0];
+    this._mahonyErrInt = [0, 0, 0];
     this.yaw = 0;
     clearSavedGripMatrix();
   }
@@ -163,6 +169,8 @@ export class SixAxisTracker {
     if (!Array.isArray(matrix) || matrix.length !== 9) return;
     this.gripMatrix = [...matrix];
     this.calibrated = true;
+    this.quat = [1, 0, 0, 0];
+    this._mahonyErrInt = [0, 0, 0];
     this.gEst = [0, 1, 0];
     this.roll = 0;
     this.pitch = 0;
@@ -187,6 +195,21 @@ export class SixAxisTracker {
     this.yaw = 0;
   }
 
+  /** Build shortest-arc unit quaternion mapping body-frame unit vector `a` onto world +Y [0,1,0]. */
+  _quatFromUpAccel(a) {
+    // q rotates body vector `a` to world [0, 1, 0]
+    const dot = Math.max(-1, Math.min(1, a[1]));
+    if (dot > 0.99999) return [1, 0, 0, 0];
+    if (dot < -0.99999) return [0, 1, 0, 0];
+    // cross(a, [0,1,0]) = [-a[2], 0, a[0]]
+    const w = 1 + dot;
+    const x = -a[2];
+    const y = 0;
+    const z = a[0];
+    const inv = 1 / (Math.hypot(w, x, y, z) || 1);
+    return [w * inv, x * inv, y * inv, z * inv];
+  }
+
   update(sample) {
     const rawAcc = boardToHandheld(sample.accel);
     const rawGyr = boardToHandheld(sample.gyro);
@@ -204,11 +227,15 @@ export class SixAxisTracker {
     const rawGMag = Math.hypot(rawGyr[0], rawGyr[1], rawGyr[2]);
     this.lastRawGyro = rawGyr;
 
-    // Stationary ZUPT gyro zero-bias adaptation
-    const atRest = Math.abs(aMag - 1) < 0.06 && rawGMag < 3.0;
+    // Stationary ZUPT gyro zero-bias adaptation (fast initial boot lock + smooth thermal-drift tracking)
+    const atRest = Math.abs(aMag - 1) < 0.06 && rawGMag < 3.5;
     this.quietSec = atRest ? this.quietSec + dt : 0;
-    if (this.quietSec > 0.25) {
-      const a = Math.min(1, dt * 1.2);
+    if (atRest && this._bootQuietSamples < 25) {
+      this._bootQuietSamples++;
+      const aBoot = 0.25;
+      for (let i = 0; i < 3; i++) this.rawGyroBias[i] += (rawGyr[i] - this.rawGyroBias[i]) * aBoot;
+    } else if (this.quietSec > 0.20) {
+      const a = Math.min(1, dt * 1.6);
       for (let i = 0; i < 3; i++) this.rawGyroBias[i] += (rawGyr[i] - this.rawGyroBias[i]) * a;
     }
 
@@ -246,25 +273,61 @@ export class SixAxisTracker {
     this.gyroMag = Math.hypot(gx, gy, gz);
     this.accel = acc;
 
-    // Zero-lag 6-axis gyro-integrated gravity in logical calibrated frame!
-    // Tracks rapid wrist movements with 0 ms phase lag and zero linear-acceleration distortion.
+    // -----------------------------------------------------------------------
+    // True 3D Quaternion Mahony AHRS with Dynamic Accel Trust Gating!
+    // Eliminates roll/pitch-to-yaw crosstalk on tilted grips & impact distortion during hard swings.
+    // -----------------------------------------------------------------------
+    const aNorm = [acc[0] / aMag, acc[1] / aMag, acc[2] / aMag];
+    const deg2rad = Math.PI / 180;
     if (this.sampleCount === 0) {
-      this.gEst = [acc[0] / aMag, acc[1] / aMag, acc[2] / aMag];
+      this.quat = this._quatFromUpAccel(aNorm);
+      this._mahonyErrInt = [0, 0, 0];
     } else {
-      const deg2rad = Math.PI / 180;
-      const wdt = [gx * deg2rad * dt, gy * deg2rad * dt, gz * deg2rad * dt];
-      const cg = cross3(wdt, this.gEst);
-      let nx = this.gEst[0] - cg[0];
-      let ny = this.gEst[1] - cg[1];
-      let nz = this.gEst[2] - cg[2];
-      if (Math.abs(aMag - 1) < 0.22) {
-        const k = this.gyroMag < 30 ? 0.08 : 0.025;
-        nx += ((acc[0] / aMag) - nx) * k;
-        ny += ((acc[1] / aMag) - ny) * k;
-        nz += ((acc[2] / aMag) - nz) * k;
+      let [qw, qx, qy, qz] = this.quat;
+      // Predicted world +Y gravity direction expressed in calibrated body frame: R(q)^T * [0, 1, 0]
+      const gvx = 2 * (qx * qy + qw * qz);
+      const gvy = qw * qw - qx * qx + qy * qy - qz * qz;
+      const gvz = 2 * (qy * qz - qw * qx);
+
+      let wx = gx * deg2rad;
+      let wy = gy * deg2rad;
+      let wz = gz * deg2rad;
+
+      // Adaptive accelerometer trust gating: rock-solid gravity lock when calm, pure gyro during violent swings!
+      const aErr = Math.abs(aMag - 1);
+      if (aErr < 0.24 && this.gyroMag < 180) {
+        const kp = (aErr < 0.08 && this.gyroMag < 38) ? 2.6 : 0.85;
+        const ki = (aErr < 0.08 && this.gyroMag < 38) ? 0.08 : 0.015;
+        // Error axis cross(aNorm, gEst) drives body-frame gravity prediction cleanly onto measured gravity
+        const ex = aNorm[1] * gvz - aNorm[2] * gvy;
+        const ey = aNorm[2] * gvx - aNorm[0] * gvz;
+        const ez = aNorm[0] * gvy - aNorm[1] * gvx;
+        this._mahonyErrInt[0] = Math.max(-0.25, Math.min(0.25, this._mahonyErrInt[0] + ex * ki * dt));
+        this._mahonyErrInt[1] = Math.max(-0.25, Math.min(0.25, this._mahonyErrInt[1] + ey * ki * dt));
+        this._mahonyErrInt[2] = Math.max(-0.25, Math.min(0.25, this._mahonyErrInt[2] + ez * ki * dt));
+        wx += kp * ex + this._mahonyErrInt[0];
+        wy += kp * ey + this._mahonyErrInt[1];
+        wz += kp * ez + this._mahonyErrInt[2];
       }
-      this.gEst = norm3([nx, ny, nz]);
+
+      // Exact unit quaternion kinematic integration: dq/dt = 0.5 * q (x) [0, wx, wy, wz]
+      const hdt = 0.5 * dt;
+      const dw = (-qx * wx - qy * wy - qz * wz) * hdt;
+      const dx = (qw * wx + qy * wz - qz * wy) * hdt;
+      const dy = (qw * wy - qx * wz + qz * wx) * hdt;
+      const dz = (qw * wz + qx * wy - qy * wx) * hdt;
+      qw += dw; qx += dx; qy += dy; qz += dz;
+      const qInv = 1 / (Math.hypot(qw, qx, qy, qz) || 1);
+      this.quat = [qw * qInv, qx * qInv, qy * qInv, qz * qInv];
     }
+
+    // Read updated body-frame gravity vector directly from unit quaternion
+    const [qw, qx, qy, qz] = this.quat;
+    this.gEst = [
+      2 * (qx * qy + qw * qz),
+      qw * qw - qx * qx + qy * qy - qz * qz,
+      2 * (qy * qz - qw * qx),
+    ];
 
     // Logical roll (-1..+1 right), pitch (-1..+1 forward toward screen), upright (+1 neutral)
     this.roll = Math.max(-1, Math.min(1, -this.gEst[0]));
@@ -274,8 +337,12 @@ export class SixAxisTracker {
     this.linAccel = [acc[0] - this.gEst[0], acc[1] - this.gEst[1], acc[2] - this.gEst[2]];
     this.linMag = Math.hypot(this.linAccel[0], this.linAccel[1], this.linAccel[2]);
 
-    if (!atRest || Math.abs(gy) > 1.5) {
-      this.yaw += (gy * Math.PI / 180) * dt;
+    // True World-Gravity Vertical-Axis Yaw projection!
+    // Dot(bodyGyro, bodyGravity) measures exact horizontal room heading rate at ANY wrist roll/pitch tilt!
+    const worldYawDps = gx * this.gEst[0] + gy * this.gEst[1] + gz * this.gEst[2];
+    this.worldYawRate = worldYawDps;
+    if (!atRest || Math.abs(worldYawDps) > 1.5) {
+      this.yaw += (worldYawDps * deg2rad) * dt;
       this.yaw = Math.max(-Math.PI, Math.min(Math.PI, this.yaw));
     }
 

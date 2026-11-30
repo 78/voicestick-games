@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>西部牛仔拔枪对决 · QUICK DRAW DUEL</title>
+  <title>西部牛仔拔枪对决 3D · QUICK DRAW DUEL</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <main class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="qd-hud-canvas"></canvas>
+    <div id="qd-loading" class="qd-loading-pill">🤠 正在载入 3D 西部小镇与左轮手枪模型…</div>
   </main>
 
   <!-- Live Duel HUD -->
@@ -58,8 +68,8 @@
   <!-- Start / Mode Selection Overlay -->
   <section class="vs-overlay" id="start-overlay">
     <div class="vs-card qd-card">
-      <div class="qd-kicker">SUNSET SHOWDOWN · 6-AXIS MOTION DUEL</div>
-      <h1>🤠 西部牛仔拔枪对决</h1>
+      <div class="qd-kicker">SUNSET SHOWDOWN 3D · 6-AXIS MOTION DUEL</div>
+      <h1>🤠 西部牛仔拔枪对决 3D</h1>
       <p class="qd-lead">
         枪口朝下屏息待命，听到 <strong>“FIRE!”</strong> 瞬间抬枪至水平并扣动扳机！<br />
         毫秒级比拼<strong>反应速度</strong>与<strong>稳枪精度</strong>，提前拔枪即判抢跑犯规！

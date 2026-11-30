@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>体感竞技射箭 · TARGET ARCHERY</title>
+  <title>体感竞技射箭 3D · TARGET ARCHERY PBR</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <main class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="ar-hud-canvas"></canvas>
+    <div id="archery-loading" class="ar-loading-pill">🏹 正在载入 3D 阿尔卑斯靶场与开源弓箭模型…</div>
   </main>
 
   <!-- Live Archery HUD -->
@@ -49,11 +59,11 @@
   <!-- Start Overlay -->
   <section class="vs-overlay" id="start-overlay">
     <div class="vs-card ar-card">
-      <div class="ar-kicker">OLYMPIC RANGE · DUAL / SINGLE STICK</div>
+      <div class="ar-kicker">3D ALPINE RANGE · DUAL / SINGLE STICK PBR</div>
       <h1>🏹 体感竞技射箭</h1>
       <p class="ar-lead">
         3 轮 × 3 箭（共 9 箭，满分 <strong>90 环</strong>），从 30m 林间静靶一路挑战至 70m 强风移动标靶！<br />
-        观察飘动的风向袋提前修风，拉至<strong>金色满弓甜蜜区</strong>松弦放箭，冲击十环 X 心！
+        观察飘动的 3D 风向旗与风筒提前修风，拉至<strong>金色满弓甜蜜区</strong>松弦放箭，冲击十环 X 心！
       </p>
 
       <div class="ar-section-title">操控方式</div>

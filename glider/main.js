@@ -1,25 +1,33 @@
+// 3D 峡谷滑翔翼 (Sky Glider 3D PBR — 100% Open-Source 3D Models & Poly Haven PBR)
+// Open-source 3D assets streamed over HTTPS CDNs (all non-DRACO for fast, reliable decoding):
+// - Player Glider: ASK 21 Mi real 3D sailplane (glider.glb, helijah via sdrangel-3d-models, CC-BY 4.0)
+// - Canyon Wildlife: Animated Stork.glb & Flamingo.glb (Three.js official models, MIT)
+// - Canyon Mesas, Cliffs & Pines: Quaternius CC0 Rock_1.glb / Rock_2.glb / PineTree_1.glb
+//   + Poly Haven CC0 namaqualand_cliff_01 / namaqualand_cliff_02 / namaqualand_boulder_02
+// - Sky IBL & Canyon PBR Maps: Poly Haven CC0 industrial_sunset_02_puresky HDRI + red_laterite_soil_stones PBR
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { VoiceStickGameShell } from '../shared/game-shell.js';
-import { SpriteBank } from '../shared/sprite-loader.js';
 
-const sprites = new SpriteBank('../assets/').load({
-  skyBg: 'kenney/plane/background.png',
-  mountains: 'kenney/backgrounds/mountains.png',
-  clouds1: 'kenney/backgrounds/cloudLayer1.png',
-  clouds2: 'kenney/backgrounds/cloudLayer2.png',
-  plane1: 'kenney/plane/planeBlue1.png',
-  plane2: 'kenney/plane/planeBlue2.png',
-  plane3: 'kenney/plane/planeBlue3.png',
-  star: 'kenney/particles/star_01.png',
-  smoke: 'kenney/particles/smoke_02.png',
-  flare: 'kenney/particles/flare_01.png',
-});
-
-const PLANE_FRAMES = ['plane1', 'plane2', 'plane3'];
-
-const canvas = document.getElementById('game-canvas');
-const ctx = canvas.getContext('2d');
+const PH_CDN = 'https://dl.polyhaven.org/file/ph-assets';
+const PH_BIN_RES = {
+  namaqualand_cliff_01: '8k',
+  namaqualand_cliff_02: '8k',
+  namaqualand_boulder_02: '8k',
+};
+const GLIDER_URL = 'https://cdn.jsdelivr.net/gh/srcejon/sdrangel-3d-models@main/glider.glb';
+const QUAT_CDN = 'https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb';
+const THREE_GLB_CDN = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/models/gltf';
 
 // DOM Refs
+const glCanvas = document.getElementById('game-canvas');
+const hudCanvas = document.getElementById('hud-canvas');
+const hctx = hudCanvas.getContext('2d');
+const loadingPill = document.getElementById('glider-loading');
+
 const startOverlay = document.getElementById('start-overlay');
 const resultOverlay = document.getElementById('result-overlay');
 const hudLeft = document.getElementById('hud-left');
@@ -73,14 +81,12 @@ let damageFlash = 0;
 let thermalGlow = 0;
 
 const plane = {
-  x: 0,           // lateral canyon offset (-140..+140)
-  y: 55,          // altitude above cloud sea (12..145)
-  z: 0,           // forward distance
-  vx: 0,
-  vy: 0,
-  speed: 135,     // world units / sec (90..260)
-  roll: 0,        // bank angle radians (-0.85..+0.85)
-  pitch: 0,       // pitch angle radians (-0.6..+0.6)
+  x: 0,           // lateral canyon offset
+  y: 66,          // altitude above river/cloud floor (14..145)
+  z: 0,           // forward distance (mapped to Three.js worldZ = -plane.z)
+  speed: 145,     // world units / sec (88..265)
+  roll: 0,        // bank angle radians (-0.82..+0.82)
+  pitch: 0,       // pitch angle radians (-0.62..+0.62)
   boostEnergy: 1, // 0..1
   boosting: false,
   barrelTimer: 0, // >0 while rolling 360 deg
@@ -89,16 +95,16 @@ const plane = {
   invulnTimer: 0,
 };
 
-let worldObjects = []; // hoops, thermals, rock arches, canyon pillars
-let windStreaks = [];
-let particles = [];
+let worldObjects = [];
+let particles3d = [];
+let soaringBirds = [];
 let callouts = [];
 let nextSpawnZ = 220;
 
-// Connect VoiceStick Shell
+// VoiceStick Shell Connection
 const shell = new VoiceStickGameShell({
-  title: '峡谷滑翔翼',
-  subtitle: 'SKY GLIDER',
+  title: '3D 峡谷滑翔翼',
+  subtitle: 'SKY GLIDER 3D PBR',
   roles: ['racket'],
   accent: '#38bdf8',
   controlsHint: 'StickS3 Pitch 俯仰 · Roll 滚转 · 语音键喷射 · 侧键/快翻桶滚 | 键盘 WASD · Space 喷射 · Shift/E 桶滚',
@@ -106,12 +112,14 @@ const shell = new VoiceStickGameShell({
     imuActive = true;
     imuRoll = tracker.roll;
     imuPitch = tracker.pitch;
-    // Rapid axial roll flick triggers Barrel Roll!
+    // Right-hand roll snap produces gz < 0 and right-hand axial twist produces gy < 0.
     if (state === 'playing' && plane.barrelCooldown <= 0 && plane.barrelTimer <= 0) {
       const gz = tracker.gyro[2] || 0;
+      const gy = tracker.gyro[1] || 0;
       const gx = tracker.gyro[0] || 0;
-      if (Math.abs(gz) > 250 || (Math.abs(gx) > 280 && Math.abs(tracker.roll) > 0.35)) {
-        triggerBarrelRoll(Math.sign(gz || tracker.roll || 1));
+      if (Math.abs(gz) > 195 || Math.abs(gy) > 210 || (Math.abs(gx) > 240 && Math.abs(tracker.roll) > 0.35)) {
+        const dir = Math.abs(gz) >= Math.abs(gy) ? -gz : -gy;
+        triggerBarrelRoll(Math.sign(dir || tracker.roll || 1));
       }
     }
   },
@@ -124,23 +132,721 @@ const shell = new VoiceStickGameShell({
   },
 });
 
-// Canvas HiDPI sizing
+// ==================== THREE.JS PBR RENDERER & ASSET LOADERS ====================
+
 let viewW = window.innerWidth;
 let viewH = window.innerHeight;
-let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+const renderer = new THREE.WebGLRenderer({
+  canvas: glCanvas,
+  antialias: true,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(viewW, viewH, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x699cc9);
+scene.fog = new THREE.FogExp2(0xe2b494, 0.00058);
+
+const camera = new THREE.PerspectiveCamera(62, viewW / viewH, 0.5, 2400);
+scene.add(camera);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+pmrem.compileEquirectangularShader();
+
+const phManager = new THREE.LoadingManager();
+phManager.setURLModifier((url) => {
+  const texMatch = url.match(/\/Models\/gltf\/1k\/([^/]+)\/textures\/(.+)$/);
+  if (texMatch) return `${PH_CDN}/Models/jpg/1k/${texMatch[1]}/${texMatch[2]}`;
+  const binMatch = url.match(/\/Models\/gltf\/1k\/([^/]+)\/([^/]+\.bin)$/);
+  if (binMatch && PH_BIN_RES[binMatch[1]]) {
+    return `${PH_CDN}/Models/gltf/${PH_BIN_RES[binMatch[1]]}/${binMatch[1]}/${binMatch[2]}`;
+  }
+  return url;
+});
+
+const gltfLoader = new GLTFLoader(phManager);
+gltfLoader.setCrossOrigin('anonymous');
+
+const texLoader = new THREE.TextureLoader();
+texLoader.setCrossOrigin('anonymous');
+
+// Golden-Hour Grand Canyon Lighting
+const hemiLight = new THREE.HemisphereLight(0xffe7c2, 0x7c3a21, 1.05);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xffdfb0, 2.85);
+sunLight.position.set(160, 210, -240);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.camera.near = 10;
+sunLight.shadow.camera.far = 420;
+const shLim = 75;
+sunLight.shadow.camera.left = -shLim;
+sunLight.shadow.camera.right = shLim;
+sunLight.shadow.camera.top = shLim;
+sunLight.shadow.camera.bottom = -shLim;
+sunLight.shadow.bias = -0.0006;
+scene.add(sunLight);
+scene.add(sunLight.target);
 
 function resize() {
   viewW = window.innerWidth;
   viewH = window.innerHeight;
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(viewW * dpr);
-  canvas.height = Math.round(viewH * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(viewW, viewH, false);
+  camera.aspect = viewW / viewH;
+  camera.updateProjectionMatrix();
+
+  hudCanvas.width = Math.round(viewW * dpr);
+  hudCanvas.height = Math.round(viewH * dpr);
+  hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 window.addEventListener('resize', resize);
 resize();
 
-// Keyboard & Mouse fallback
+// ==================== UNIVERSAL OPEN-SOURCE 3D MODEL NORMALIZER ====================
+
+function fitModel(srcScene, targetSize, { groundBottom = true, rotY = 0, tintHex = null, roughness = null, cloneSkinned = false, castShadow = true } = {}) {
+  const wrap = new THREE.Group();
+  const inner = cloneSkinned ? SkeletonUtils.clone(srcScene) : srcScene.clone(true);
+  inner.rotation.y = rotY;
+  inner.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(inner);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  const sc = targetSize / maxDim;
+  inner.scale.multiplyScalar(sc);
+  inner.updateMatrixWorld(true);
+
+  const box2 = new THREE.Box3().setFromObject(inner);
+  const c2 = new THREE.Vector3();
+  box2.getCenter(c2);
+  inner.position.x -= c2.x;
+  inner.position.z -= c2.z;
+  inner.position.y -= groundBottom ? box2.min.y : c2.y;
+
+  inner.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = castShadow;
+      o.receiveShadow = true;
+      if (tintHex !== null && o.material) {
+        o.material = o.material.clone();
+        if (o.material.color) o.material.color.setHex(tintHex);
+        if (roughness !== null && 'roughness' in o.material) o.material.roughness = roughness;
+      }
+    }
+  });
+  wrap.add(inner);
+  return wrap;
+}
+
+// ==================== CANYON GEOMETRY & PROCEDURAL FALLBACK ROCK TEXTURE ====================
+
+function canyonCenterX(z) {
+  return Math.sin(z * 0.0018) * 95 + Math.cos(z * 0.00085) * 65;
+}
+
+function makeRedRockStrataTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const g = c.getContext('2d');
+  const bands = ['#7c2d12', '#9a3412', '#b45309', '#c2410c', '#8c3718', '#a14624', '#d97706', '#6b2510'];
+  for (let y = 0; y < 512; y += 16) {
+    g.fillStyle = bands[(y / 16) % bands.length];
+    g.fillRect(0, y, 512, 18);
+  }
+  for (let i = 0; i < 4500; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(254, 215, 170, 0.14)' : 'rgba(40, 12, 5, 0.18)';
+    g.fillRect(Math.random() * 512, Math.random() * 512, 14 + Math.random() * 38, 2 + Math.random() * 4);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 18);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+const canyonRockMat = new THREE.MeshStandardMaterial({
+  map: makeRedRockStrataTexture(),
+  color: 0xe69f7b,
+  roughness: 0.9,
+  metalness: 0.04,
+});
+
+const riverMat = new THREE.MeshStandardMaterial({
+  color: 0x0e7490,
+  roughness: 0.16,
+  metalness: 0.58,
+  emissive: 0x083344,
+  emissiveIntensity: 0.25,
+});
+
+const cloudDeckMat = new THREE.MeshStandardMaterial({
+  color: 0xfff5e4,
+  roughness: 0.95,
+  metalness: 0.02,
+  transparent: true,
+  opacity: 0.52,
+  depthWrite: false,
+});
+
+// Scrolling 3D Grand Canyon Corridor (Left Terraced Cliff + Right Terraced Cliff + River Gorge + Soft Cloud Deck)
+const CANYON_SEGS = 44;
+const CANYON_STEP = 55;
+const PROFILE_COLS = 11; // Cross-section vertices from far-left mesa -> river gorge -> far-right mesa
+
+const canyonGeo = new THREE.BufferGeometry();
+const canyonPositions = new Float32Array((CANYON_SEGS + 1) * PROFILE_COLS * 3);
+const canyonUvs = new Float32Array((CANYON_SEGS + 1) * PROFILE_COLS * 2);
+const canyonIndices = [];
+for (let i = 0; i < CANYON_SEGS; i++) {
+  for (let j = 0; j < PROFILE_COLS - 1; j++) {
+    const a = i * PROFILE_COLS + j;
+    const b = a + 1;
+    const c = (i + 1) * PROFILE_COLS + j;
+    const d = c + 1;
+    // Counter-clockwise when viewed from +Y (since i advances along -Z and j advances along +X) -> normals point UP!
+    canyonIndices.push(a, b, c, b, d, c);
+  }
+}
+canyonGeo.setAttribute('position', new THREE.BufferAttribute(canyonPositions, 3));
+canyonGeo.setAttribute('uv', new THREE.BufferAttribute(canyonUvs, 2));
+canyonGeo.setIndex(canyonIndices);
+const canyonMesh = new THREE.Mesh(canyonGeo, canyonRockMat);
+canyonMesh.receiveShadow = true;
+scene.add(canyonMesh);
+
+// Instant Golden-Hour Sky Dome fallback (seamlessly replaced once Poly Haven sunset HDRI arrives!)
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(2100, 32, 20),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      topColor: { value: new THREE.Color(0x1b4f8c) },
+      midColor: { value: new THREE.Color(0x6ea8d8) },
+      horizonColor: { value: new THREE.Color(0xf8b97c) },
+      sunDir: { value: new THREE.Vector3(0.28, 0.24, -0.93).normalize() },
+    },
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 topColor;
+      uniform vec3 midColor;
+      uniform vec3 horizonColor;
+      uniform vec3 sunDir;
+      varying vec3 vDir;
+      void main() {
+        float h = clamp(vDir.y, 0.0, 1.0);
+        vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.26, h));
+        col = mix(col, topColor, smoothstep(0.22, 0.78, h));
+        float sunAmt = max(dot(normalize(vDir), sunDir), 0.0);
+        col += vec3(1.0, 0.85, 0.52) * pow(sunAmt, 14.0) * 0.55;
+        col += vec3(1.0, 0.96, 0.86) * pow(sunAmt, 180.0) * 1.1;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  })
+);
+scene.add(skyDome);
+
+// Shimmering Turquoise River flowing along canyon floor + golden mist cloud-sea plane
+const riverPlane = new THREE.Mesh(new THREE.PlaneGeometry(520, 2600, 1, 1), riverMat);
+riverPlane.rotation.x = -Math.PI / 2;
+riverPlane.position.y = -4;
+scene.add(riverPlane);
+
+const cloudSeaPlane = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2600, 1, 1), cloudDeckMat);
+cloudSeaPlane.rotation.x = -Math.PI / 2;
+cloudSeaPlane.position.y = 6.5;
+scene.add(cloudSeaPlane);
+
+let lastCanyonSlice = -999999;
+function updateCanyonRibbon(camForwardZ) {
+  const baseSlice = Math.floor((camForwardZ - 160) / CANYON_STEP);
+  if (baseSlice === lastCanyonSlice) return;
+  lastCanyonSlice = baseSlice;
+
+  // Cross-section offsets (x from canyon center, base y)
+  const profile = [
+    [-640, 210],
+    [-400, 195],
+    [-275, 168],
+    [-215, 92],
+    [-168, 22],
+    [0, -14],
+    [168, 22],
+    [215, 92],
+    [275, 168],
+    [400, 195],
+    [640, 210],
+  ];
+
+  let pIdx = 0;
+  let uIdx = 0;
+  for (let i = 0; i <= CANYON_SEGS; i++) {
+    const gz = (baseSlice + i) * CANYON_STEP;
+    const wz = -gz;
+    const cx = canyonCenterX(gz);
+    for (let j = 0; j < PROFILE_COLS; j++) {
+      const [offX, baseY] = profile[j];
+      const ridgeNoise =
+        j === 5
+          ? 0
+          : Math.sin(gz * 0.0085 + j * 1.4) * (Math.abs(offX) > 200 ? 34 : 12) +
+            Math.cos(gz * 0.019 - j * 2.1) * (Math.abs(offX) > 200 ? 18 : 6);
+      canyonPositions[pIdx++] = cx + offX;
+      canyonPositions[pIdx++] = baseY + ridgeNoise;
+      canyonPositions[pIdx++] = wz;
+
+      canyonUvs[uIdx++] = j / (PROFILE_COLS - 1);
+      canyonUvs[uIdx++] = gz * 0.0022;
+    }
+  }
+  canyonGeo.attributes.position.needsUpdate = true;
+  canyonGeo.attributes.uv.needsUpdate = true;
+  canyonGeo.computeVertexNormals();
+}
+updateCanyonRibbon(0);
+
+// ==================== OPEN-SOURCE 3D MODEL BANK & GLIDER RIG ====================
+
+const modelBank = {
+  glider: null,
+  rock1: null,
+  rock2: null,
+  pine: null,
+  cliff1: null,
+  cliff2: null,
+  boulder: null,
+  stork: null,
+  flamingo: null,
+};
+
+// Player 3D Glider Assembly (ASK 21 Mi real sailplane + Boost Plasma + Shield Aura)
+const gliderRoot = new THREE.Group();
+const gliderAttitude = new THREE.Group();
+const gliderModelSlot = new THREE.Group();
+gliderAttitude.add(gliderModelSlot);
+gliderRoot.add(gliderAttitude);
+scene.add(gliderRoot);
+
+// Boost Plasma Jet Flame behind tail
+const boostFlameMat = new THREE.MeshBasicMaterial({
+  color: 0x38e8ff,
+  transparent: true,
+  opacity: 0.9,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+const boostFlameGeo = new THREE.ConeGeometry(0.65, 5.2, 12);
+boostFlameGeo.rotateX(Math.PI / 2); // Tip points +Z (behind tail)
+const boostFlame = new THREE.Mesh(boostFlameGeo, boostFlameMat);
+boostFlame.position.set(0, 0.35, 5.4);
+boostFlame.visible = false;
+gliderAttitude.add(boostFlame);
+
+// Invulnerable Barrel Roll Golden Energy Ring Aura (clean, never obscures aircraft!)
+const barrelShieldMesh = new THREE.Mesh(
+  new THREE.TorusGeometry(9.2, 0.38, 12, 48),
+  new THREE.MeshBasicMaterial({
+    color: 0xfde047,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  })
+);
+barrelShieldMesh.visible = false;
+gliderRoot.add(barrelShieldMesh);
+
+function mountOpenSourceGlider() {
+  if (!modelBank.glider) return;
+  while (gliderModelSlot.children.length > 0) gliderModelSlot.remove(gliderModelSlot.children[0]);
+  // ASK 21 Mi sailplane (glider.glb, CC-BY 4.0): wingspan along X, nose points forward along -Z with rotY: Math.PI!
+  const craft = fitModel(modelBank.glider, 17.5, { groundBottom: false, rotY: Math.PI });
+  craft.traverse((o) => {
+    if (o.isMesh && o.material) {
+      if (o.material.name === 'DefaultWhite') {
+        o.material = new THREE.MeshPhysicalMaterial({
+          color: 0xf8fafc,
+          metalness: 0.08,
+          roughness: 0.18,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.08,
+        });
+      } else if (/transparent/i.test(o.material.name || '')) {
+        o.material = new THREE.MeshPhysicalMaterial({
+          color: 0xbae6fd,
+          metalness: 0.15,
+          roughness: 0.06,
+          transparent: true,
+          opacity: 0.42,
+        });
+      }
+    }
+  });
+  gliderModelSlot.add(craft);
+  if (loadingPill) loadingPill.hidden = true;
+}
+
+// Shared Materials & Geometries for 3D Hoops, Thermals, Rock Arches & Particles
+const hoopGoldMat = new THREE.MeshPhysicalMaterial({
+  color: 0xfacc15,
+  emissive: 0xd97706,
+  emissiveIntensity: 0.65,
+  metalness: 0.88,
+  roughness: 0.16,
+  clearcoat: 1.0,
+});
+const hoopBonusMat = new THREE.MeshPhysicalMaterial({
+  color: 0xfef08a,
+  emissive: 0xf59e0b,
+  emissiveIntensity: 1.05,
+  metalness: 0.92,
+  roughness: 0.12,
+  clearcoat: 1.0,
+});
+const hoopInnerRingMat = new THREE.MeshBasicMaterial({
+  color: 0x67e8f9,
+  transparent: true,
+  opacity: 0.82,
+  blending: THREE.AdditiveBlending,
+});
+const hoopDiscMat = new THREE.MeshBasicMaterial({
+  color: 0x38bdf8,
+  transparent: true,
+  opacity: 0.14,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+
+const thermalColMat = new THREE.MeshBasicMaterial({
+  color: 0x38bdf8,
+  transparent: true,
+  opacity: 0.18,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+const thermalRingMat = new THREE.MeshBasicMaterial({
+  color: 0x7dd3fc,
+  transparent: true,
+  opacity: 0.72,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+
+const archGuideMat = new THREE.MeshBasicMaterial({
+  color: 0x34f5a8,
+  transparent: true,
+  opacity: 0.75,
+  blending: THREE.AdditiveBlending,
+});
+
+const worldGroup = new THREE.Group();
+scene.add(worldGroup);
+
+// 3D Wind Speed Streaks around player
+const WIND_COUNT = 54;
+const windMeshes = [];
+const windGeo = new THREE.BoxGeometry(0.18, 0.18, 16);
+const windMat = new THREE.MeshBasicMaterial({
+  color: 0xffffff,
+  transparent: true,
+  opacity: 0.36,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+for (let i = 0; i < WIND_COUNT; i++) {
+  const m = new THREE.Mesh(windGeo, windMat);
+  m.userData = {
+    ox: (Math.random() - 0.5) * 260,
+    oy: (Math.random() - 0.5) * 110,
+    dz: Math.random() * 480,
+  };
+  scene.add(m);
+  windMeshes.push(m);
+}
+
+// 3D Particles (Contrails, Hoop Sparks, Thermal Mist)
+const sparkGeo = new THREE.SphereGeometry(0.36, 8, 8);
+const contrailGeo = new THREE.SphereGeometry(0.34, 7, 7);
+
+function spawn3DParticle(pos, vel, colorHex, scale = 1, life = 0.55, additive = true) {
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: additive ? 0.92 : 0.42,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(additive ? sparkGeo : contrailGeo, mat);
+  mesh.position.copy(pos);
+  mesh.scale.setScalar(scale);
+  scene.add(mesh);
+  particles3d.push({ mesh, mat, vel, life, maxLife: life, additive });
+  if (particles3d.length > 130) {
+    const old = particles3d.shift();
+    scene.remove(old.mesh);
+    old.mat.dispose();
+  }
+}
+
+// ==================== WORLD OBJECT 3D BUILDERS (USING REAL OPEN-SOURCE GLBs) ====================
+
+function buildHoop3D(obj) {
+  const g = new THREE.Group();
+  g.position.set(obj.x, obj.y, -obj.z);
+
+  const outer = new THREE.Mesh(
+    new THREE.TorusGeometry(obj.r, 1.75, 16, 48),
+    obj.gold ? hoopBonusMat : hoopGoldMat
+  );
+  const inner = new THREE.Mesh(
+    new THREE.TorusGeometry(obj.r * 0.78, 0.55, 10, 36),
+    hoopInnerRingMat
+  );
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(obj.r * 0.88, 32), hoopDiscMat);
+  g.add(outer, inner, disc);
+  obj.mesh = g;
+  obj.innerRing = inner;
+  worldGroup.add(g);
+}
+
+function buildThermal3D(obj) {
+  const g = new THREE.Group();
+  g.position.set(obj.x, 0, -obj.z);
+
+  const col = new THREE.Mesh(
+    new THREE.CylinderGeometry(obj.r * 0.88, obj.r * 1.12, 165, 20, 1, true),
+    thermalColMat
+  );
+  col.position.y = 80;
+  g.add(col);
+
+  const rings = [];
+  const ringGeo = new THREE.TorusGeometry(obj.r * 0.92, 0.65, 8, 28);
+  ringGeo.rotateX(Math.PI / 2);
+  for (let i = 0; i < 6; i++) {
+    const r = new THREE.Mesh(ringGeo, thermalRingMat);
+    r.position.y = (i / 6) * 155;
+    g.add(r);
+    rings.push(r);
+  }
+  obj.mesh = g;
+  obj.rings = rings;
+  worldGroup.add(g);
+}
+
+function attachArchRocks(obj) {
+  if (!obj.rockGroup) return;
+  while (obj.rockGroup.children.length > 0) obj.rockGroup.remove(obj.rockGroup.children[0]);
+  const src = modelBank.boulder || modelBank.rock2 || modelBank.rock1;
+  if (!src) return;
+  // Clean sculpted sandstone stone arch (wide open flight portal, never blocks camera!)
+  const count = 8;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    const rx = Math.cos(a) * obj.spanW * 1.02;
+    const ry = Math.sin(a) * obj.spanH * 1.02;
+    const rock = fitModel(src, 14.5 + (i % 2) * 3.5, {
+      groundBottom: false,
+      rotY: a * 1.8 + i,
+      tintHex: modelBank.boulder ? null : 0xc0562f,
+      roughness: modelBank.boulder ? null : 0.9,
+      castShadow: false,
+    });
+    rock.position.set(rx, ry, ((i % 2) - 0.5) * 3);
+    rock.rotation.z = a;
+    obj.rockGroup.add(rock);
+  }
+  obj.rockStyle = modelBank.boulder ? 'boulder' : 'quat';
+}
+
+function buildRockArch3D(obj) {
+  const g = new THREE.Group();
+  g.position.set(obj.x, obj.y, -obj.z);
+
+  const rockGroup = new THREE.Group();
+  g.add(rockGroup);
+
+  // Subtle emerald guide ring marking the safe interior opening!
+  const guide = new THREE.Mesh(
+    new THREE.TorusGeometry(Math.min(obj.spanW, obj.spanH) * 0.56, 0.55, 8, 36),
+    archGuideMat
+  );
+  g.add(guide);
+
+  obj.mesh = g;
+  obj.rockGroup = rockGroup;
+  obj.rockStyle = null;
+  attachArchRocks(obj);
+  worldGroup.add(g);
+}
+
+function attachSpireMesh(obj) {
+  if (!obj.mesh) return;
+  while (obj.mesh.children.length > 0) obj.mesh.remove(obj.mesh.children[0]);
+  const cliffSrc = obj.side < 0 ? (modelBank.cliff1 || modelBank.cliff2) : (modelBank.cliff2 || modelBank.cliff1);
+  const src = cliffSrc || modelBank.rock1 || modelBank.rock2;
+  if (!src) return;
+
+  const isPolyHaven = !!cliffSrc;
+  const rock = fitModel(src, obj.h * (isPolyHaven ? 1.55 : 1.05), {
+    groundBottom: true,
+    // Face Poly Haven cliff sculpts inward toward the canyon river so their back sits inside the canyon wall
+    rotY: isPolyHaven ? (obj.side < 0 ? Math.PI * 0.5 : -Math.PI * 0.5) + (obj.rotY - Math.PI) * 0.18 : obj.rotY,
+    tintHex: isPolyHaven ? null : 0xa64424,
+    roughness: isPolyHaven ? null : 0.92,
+    castShadow: false,
+  });
+  obj.mesh.add(rock);
+
+  // Add Quaternius CC0 Pine Trees perched along the sunlit upper mesa rim!
+  if (modelBank.pine) {
+    for (let i = 0; i < 3; i++) {
+      const pine = fitModel(modelBank.pine, 20 + i * 6, { groundBottom: true, rotY: obj.rotY + i * 2, castShadow: false });
+      pine.position.set(obj.side * (16 + i * 18), 115 + i * 16, (i - 1) * 28);
+      obj.mesh.add(pine);
+    }
+  }
+  obj.spireStyle = isPolyHaven ? 'ph' : 'quat';
+}
+
+function buildSpire3D(obj) {
+  const g = new THREE.Group();
+  g.position.set(obj.x, -22, -obj.z);
+  obj.mesh = g;
+  obj.spireStyle = null;
+  attachSpireMesh(obj);
+  worldGroup.add(g);
+}
+
+function spawnSoaringBird(zAhead) {
+  const bank = Math.random() < 0.55 ? (modelBank.stork || modelBank.flamingo) : (modelBank.flamingo || modelBank.stork);
+  if (!bank) return;
+  const cx = canyonCenterX(zAhead);
+  const bird = fitModel(bank.scene, 11.5, { groundBottom: false, rotY: Math.PI, cloneSkinned: true });
+  bird.position.set(cx + (Math.random() - 0.5) * 170, 52 + Math.random() * 75, -zAhead);
+  const mixer = new THREE.AnimationMixer(bird);
+  if (bank.animations && bank.animations.length > 0) {
+    const act = mixer.clipAction(bank.animations[0]);
+    act.timeScale = 0.85 + Math.random() * 0.35;
+    act.play();
+  }
+  scene.add(bird);
+  soaringBirds.push({
+    mesh: bird,
+    mixer,
+    z: zAhead,
+    baseX: bird.position.x,
+    baseY: bird.position.y,
+    phase: Math.random() * Math.PI * 2,
+    speed: 28 + Math.random() * 20,
+  });
+}
+
+function refreshExistingScenery() {
+  for (const obj of worldObjects) {
+    if (obj.type === 'arch' && (obj.rockStyle !== 'boulder') && (modelBank.boulder || !obj.rockStyle)) {
+      attachArchRocks(obj);
+    } else if (obj.type === 'spire' && (obj.spireStyle !== 'ph') && (modelBank.cliff1 || modelBank.cliff2 || !obj.spireStyle)) {
+      attachSpireMesh(obj);
+    }
+  }
+}
+
+// Stream 100% Open-Source 3D Models & Poly Haven PBR Maps in Priority Stages!
+async function loadOpenSourceAssets() {
+  const loadGltfFull = (url) => gltfLoader.loadAsync(url).catch((e) => { console.warn('3D load fail:', url, e); return null; });
+  const loadTex = (url, repX, repY, srgb) => texLoader.loadAsync(url).then((t) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repX, repY);
+    t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }).catch(() => null);
+
+  // Stage 1 (Highest priority — ZERO contention!): Real ASK-21 Mi Glider + Quaternius Rocks & Pines + Golden Canyon Sunset HDRI!
+  await Promise.all([
+    loadGltfFull(GLIDER_URL).then((g) => {
+      if (g) {
+        modelBank.glider = g.scene;
+        mountOpenSourceGlider();
+      }
+    }),
+    loadGltfFull(`${QUAT_CDN}/nature_pack/Rock_1.glb`).then((g) => { if (g) { modelBank.rock1 = g.scene; refreshExistingScenery(); } }),
+    loadGltfFull(`${QUAT_CDN}/nature_pack/Rock_2.glb`).then((g) => { if (g) { modelBank.rock2 = g.scene; refreshExistingScenery(); } }),
+    loadGltfFull(`${QUAT_CDN}/nature_pack/PineTree_1.glb`).then((g) => { if (g) { modelBank.pine = g.scene; refreshExistingScenery(); } }),
+    new HDRLoader()
+      .setCrossOrigin('anonymous')
+      .loadAsync(`${PH_CDN}/HDRIs/hdr/1k/industrial_sunset_02_puresky_1k.hdr`)
+      .then((hdrTex) => {
+        hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+        scene.environment = pmrem.fromEquirectangular(hdrTex).texture;
+        scene.background = hdrTex;
+        scene.backgroundBlurriness = 0.012;
+        scene.backgroundIntensity = 1.08;
+        skyDome.visible = false;
+      })
+      .catch(() => {}),
+  ]);
+
+  // Stage 2 (After glider & sky are live!): Poly Haven CC0 Canyon Cliffs, Boulders, Red-Rock PBR Maps & Animated Soaring Birds!
+  Promise.all([
+    loadGltfFull(`${THREE_GLB_CDN}/Stork.glb`).then((g) => {
+      if (g) {
+        modelBank.stork = g;
+        for (let i = 0; i < 4; i++) spawnSoaringBird(plane.z + 260 + i * 260);
+      }
+    }),
+    loadGltfFull(`${THREE_GLB_CDN}/Flamingo.glb`).then((g) => {
+      if (g) {
+        modelBank.flamingo = g;
+        for (let i = 0; i < 3; i++) spawnSoaringBird(plane.z + 390 + i * 320);
+      }
+    }),
+    loadGltfFull(`${PH_CDN}/Models/gltf/1k/namaqualand_cliff_01/namaqualand_cliff_01_1k.gltf`).then((g) => { if (g) { modelBank.cliff1 = g.scene; refreshExistingScenery(); } }),
+    loadGltfFull(`${PH_CDN}/Models/gltf/1k/namaqualand_cliff_02/namaqualand_cliff_02_1k.gltf`).then((g) => { if (g) { modelBank.cliff2 = g.scene; refreshExistingScenery(); } }),
+    loadGltfFull(`${PH_CDN}/Models/gltf/1k/namaqualand_boulder_02/namaqualand_boulder_02_1k.gltf`).then((g) => { if (g) { modelBank.boulder = g.scene; refreshExistingScenery(); } }),
+    loadTex(`${PH_CDN}/Textures/jpg/1k/red_laterite_soil_stones/red_laterite_soil_stones_diff_1k.jpg`, 4, 22, true).then((t) => {
+      if (t) {
+        canyonRockMat.map = t;
+        canyonRockMat.color.setHex(0xefb495);
+        canyonRockMat.needsUpdate = true;
+      }
+    }),
+    loadTex(`${PH_CDN}/Textures/jpg/1k/red_laterite_soil_stones/red_laterite_soil_stones_nor_gl_1k.jpg`, 4, 22, false).then((t) => {
+      if (t) {
+        canyonRockMat.normalMap = t;
+        canyonRockMat.normalScale = new THREE.Vector2(1.1, 1.1);
+        canyonRockMat.needsUpdate = true;
+      }
+    }),
+  ]);
+}
+loadOpenSourceAssets();
+
+// ==================== INPUT & UI BINDINGS ====================
+
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'Space' && state === 'playing') e.preventDefault();
@@ -151,7 +857,7 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 
-canvas.addEventListener('pointerdown', (e) => {
+glCanvas.addEventListener('pointerdown', (e) => {
   if (state !== 'playing') return;
   mouseDragging = true;
   updateMouseStick(e);
@@ -171,7 +877,6 @@ function updateMouseStick(e) {
   mousePitch = Math.max(-1, Math.min(1, ((e.clientY / viewH) - 0.5) * 2.4));
 }
 
-// UI Bindings
 document.querySelectorAll('#mode-chips .vs-chip').forEach((chip) => {
   chip.addEventListener('click', () => {
     document.querySelectorAll('#mode-chips .vs-chip').forEach((c) => c.classList.remove('active'));
@@ -201,21 +906,13 @@ btnMenu.addEventListener('click', () => {
   startOverlay.hidden = false;
 });
 
-// Canyon center meander curve so canyon feels alive & sinuous!
-function canyonCenterX(z) {
-  return Math.sin(z * 0.0018) * 95 + Math.cos(z * 0.00085) * 65;
-}
+// ==================== SEGMENT SPAWNER & FLIGHT GAMEPLAY ====================
 
-function initWindStreaks() {
-  windStreaks = [];
-  for (let i = 0; i < 42; i++) {
-    windStreaks.push({
-      x: (Math.random() - 0.5) * 320,
-      y: 8 + Math.random() * 145,
-      z: Math.random() * 520,
-      len: 14 + Math.random() * 24,
-    });
+function clearWorldObjects() {
+  for (const obj of worldObjects) {
+    if (obj.mesh) worldGroup.remove(obj.mesh);
   }
+  worldObjects = [];
 }
 
 function spawnSegmentAt(z) {
@@ -223,60 +920,81 @@ function spawnSegmentAt(z) {
   const roll = Math.random();
 
   // Golden Target Hoop
-  const hoopX = cx + (Math.random() - 0.5) * 145;
-  const hoopY = 34 + Math.random() * 78;
-  worldObjects.push({
+  const hoop = {
     type: 'hoop',
-    x: hoopX,
-    y: hoopY,
+    x: cx + (Math.random() - 0.5) * 135,
+    y: 36 + Math.random() * 74,
     z,
     r: 23,
     hit: false,
     gold: Math.random() < 0.25,
     phase: Math.random() * Math.PI * 2,
-  });
+    mesh: null,
+  };
+  buildHoop3D(hoop);
+  worldObjects.push(hoop);
 
   // Shimmering Cyan Rising Thermal Updraft Pillar
   if (roll < 0.44) {
-    const tx = cx + (Math.random() - 0.5) * 150;
-    worldObjects.push({
+    const thermal = {
       type: 'thermal',
-      x: tx,
+      x: cx + (Math.random() - 0.5) * 140,
       y: 0,
       z: z + 55,
       r: 28,
       used: false,
       phase: Math.random() * Math.PI * 2,
-    });
+      mesh: null,
+    };
+    buildThermal3D(thermal);
+    worldObjects.push(thermal);
   }
 
-  // Floating Rock Arch (fly safely under/through the center opening OR barrel-roll past rocks!)
-  if (roll > 0.32) {
-    const archX = cx + (Math.random() - 0.5) * 90;
-    const archY = 48 + Math.random() * 48;
-    worldObjects.push({
+  // Sculpted 3D Canyon Rock Arch (~1 in 3 segments so the sunlit canyon vista stays wide & dramatic!)
+  if (roll > 0.64) {
+    const arch = {
       type: 'arch',
-      x: archX,
-      y: archY,
-      z: z + 110,
-      spanW: 48,
-      spanH: 38,
+      x: cx + (Math.random() - 0.5) * 75,
+      y: 52 + Math.random() * 40,
+      z: z + 115,
+      spanW: 52,
+      spanH: 40,
       passed: false,
       collided: false,
-    });
+      mesh: null,
+    };
+    buildRockArch3D(arch);
+    worldObjects.push(arch);
   }
 
-  // Scenic Canyon Spire / Floating Mesa
-  const side = Math.random() < 0.5 ? -1 : 1;
-  worldObjects.push({
-    type: 'spire',
-    x: cx + side * (160 + Math.random() * 65),
-    y: 0,
-    z: z + 35,
-    w: 36 + Math.random() * 34,
-    h: 110 + Math.random() * 95,
-  });
+  // Towering Canyon Mesa Cliffs & Pine-Topped Spires framing the outer rims!
+  for (const side of [-1, 1]) {
+    if (Math.random() < 0.72) {
+      const spire = {
+        type: 'spire',
+        side,
+        x: cx + side * (215 + Math.random() * 75),
+        y: 0,
+        z: z + (side < 0 ? 35 : 95),
+        h: 125 + Math.random() * 90,
+        rotY: Math.random() * Math.PI * 2,
+        mesh: null,
+      };
+      buildSpire3D(spire);
+      worldObjects.push(spire);
+    }
+  }
 }
+
+function populateInitialCanyon() {
+  clearWorldObjects();
+  nextSpawnZ = plane.z + 210;
+  while (nextSpawnZ < plane.z + 1950) {
+    spawnSegmentAt(nextSpawnZ);
+    nextSpawnZ += 205;
+  }
+}
+populateInitialCanyon();
 
 function startFlight() {
   state = 'playing';
@@ -286,7 +1004,7 @@ function startFlight() {
   thermalsHit = 0;
   barrelRollsDone = 0;
   combo = 1;
-  maxSpeedReached = 140;
+  maxSpeedReached = 145;
   lives = 3;
   shakeAmt = 0;
   damageFlash = 0;
@@ -296,8 +1014,6 @@ function startFlight() {
     x: canyonCenterX(0),
     y: 68,
     z: 0,
-    vx: 0,
-    vy: 0,
     speed: 145,
     roll: 0,
     pitch: 0,
@@ -309,51 +1025,20 @@ function startFlight() {
     invulnTimer: 0,
   });
 
-  worldObjects = [];
-  particles = [];
   callouts = [];
-  initWindStreaks();
-
-  nextSpawnZ = 220;
-  while (nextSpawnZ < 1900) {
-    spawnSegmentAt(nextSpawnZ);
-    nextSpawnZ += 205;
-  }
+  populateInitialCanyon();
+  updateCanyonRibbon(0);
 
   startOverlay.hidden = true;
   resultOverlay.hidden = true;
   hudLeft.hidden = false;
   hudRight.hidden = false;
   shell.sfx.whoosh(1.25);
-  addCallout('SKY GLIDER · 展开双翼！', '#38bdf8', 1.15);
+  addCallout('SKY GLIDER 3D · 展开双翼！', '#38bdf8', 1.15);
 }
 
 function addCallout(text, color = '#fde047', scale = 1) {
   callouts.push({ text, color, scale, life: 1.25, maxLife: 1.25 });
-}
-
-function spawnFxBurst(sprite, x, y, count = 12, speed = 220, { size = 42, additive = true, color = '#fde047', vyBias = 0 } = {}) {
-  for (let i = 0; i < count; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const spd = (0.35 + Math.random() * 0.75) * speed;
-    const maxLife = 0.35 + Math.random() * 0.38;
-    particles.push({
-      sprite,
-      x,
-      y,
-      vx: Math.cos(a) * spd,
-      vy: Math.sin(a) * spd + vyBias,
-      size: size * (0.65 + Math.random() * 0.65),
-      grow: additive ? 22 : 68,
-      rot: Math.random() * Math.PI * 2,
-      vrot: (Math.random() - 0.5) * 6,
-      life: maxLife,
-      maxLife,
-      additive,
-      color,
-    });
-  }
-  if (particles.length > 100) particles.splice(0, particles.length - 100);
 }
 
 function triggerBarrelRoll(dir = 1) {
@@ -390,6 +1075,8 @@ function endFlight(reason) {
   resultOverlay.hidden = false;
 }
 
+// ==================== SIMULATION STEP & 3D CAMERA UPDATE ====================
+
 function stepFlight(dt) {
   totalTime += dt;
   shakeAmt = Math.max(0, shakeAmt - dt * 16);
@@ -400,784 +1087,435 @@ function stepFlight(dt) {
     callouts[i].life -= dt;
     if (callouts[i].life <= 0) callouts.splice(i, 1);
   }
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const p = particles[i];
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.size += (p.grow || 0) * dt;
-    p.rot += (p.vrot || 0) * dt;
+
+  for (let i = particles3d.length - 1; i >= 0; i--) {
+    const p = particles3d[i];
     p.life -= dt;
-    if (p.life <= 0) particles.splice(i, 1);
+    p.mesh.position.addScaledVector(p.vel, dt);
+    if (!p.additive) p.mesh.scale.multiplyScalar(1 + dt * 1.4);
+    p.mat.opacity = Math.max(0, (p.life / p.maxLife) * (p.additive ? 0.92 : 0.42));
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      p.mat.dispose();
+      particles3d.splice(i, 1);
+    }
   }
 
-  // Menu scenic autopilot cruise
+  // Update animated soaring Storks & Flamingos
+  for (const b of soaringBirds) {
+    b.mixer.update(dt);
+    b.z += b.speed * dt;
+    if (b.z < plane.z - 80) {
+      b.z = plane.z + 900 + Math.random() * 550;
+      b.baseX = canyonCenterX(b.z) + (Math.random() - 0.5) * 160;
+    }
+    b.mesh.position.set(
+      b.baseX + Math.sin(totalTime * 0.7 + b.phase) * 26,
+      b.baseY + Math.cos(totalTime * 0.9 + b.phase) * 8,
+      -b.z
+    );
+    b.mesh.rotation.z = -Math.cos(totalTime * 0.7 + b.phase) * 0.25;
+  }
+
+  // Animate Hoops & Thermal Vortex Rings
+  for (const obj of worldObjects) {
+    if (obj.type === 'hoop' && obj.mesh && !obj.hit) {
+      obj.innerRing.rotation.z = totalTime * 2.8 + obj.phase;
+      obj.mesh.position.y = obj.y + Math.sin(totalTime * 2.1 + obj.phase) * 1.8;
+    } else if (obj.type === 'thermal' && obj.rings) {
+      for (let i = 0; i < obj.rings.length; i++) {
+        const frac = (totalTime * 0.75 + i / obj.rings.length + obj.phase) % 1;
+        obj.rings[i].position.y = 8 + frac * 148;
+        const sc = 0.8 + Math.sin(frac * Math.PI) * 0.35;
+        obj.rings[i].scale.set(sc, 1, sc);
+      }
+    }
+  }
+
   if (state !== 'playing') {
-    plane.z += 110 * dt;
-    plane.x += (canyonCenterX(plane.z + 90) - plane.x) * dt * 1.4;
+    // Scenic autopilot cruise through the golden sunset canyon on Menu/Result screens!
+    plane.z += 112 * dt;
+    plane.x += (canyonCenterX(plane.z + 110) - plane.x) * dt * 1.4;
     plane.y = 66 + Math.sin(totalTime * 0.8) * 14;
     plane.roll = Math.sin(totalTime * 0.6) * 0.24;
-    plane.pitch = Math.cos(totalTime * 0.8) * 0.12;
-    while (nextSpawnZ < plane.z + 1850) {
-      spawnSegmentAt(nextSpawnZ);
-      nextSpawnZ += 205;
-    }
-    worldObjects = worldObjects.filter((o) => o.z > plane.z - 80);
-    return;
-  }
-
-  // Countdown timer in Timed Mode
-  if (gameMode === 'timed') {
-    timeLeft -= dt;
-    if (timeLeft <= 0) {
-      timeLeft = 0;
-      endFlight('time');
-      return;
-    }
-  }
-
-  // Read Roll & Pitch Controls (Keyboard / Mouse / StickS3)
-  let inRoll = 0;
-  let inPitch = 0;
-  let kbUsed = false;
-  if (keys.has('ArrowLeft') || keys.has('KeyA')) { inRoll -= 1; kbUsed = true; }
-  if (keys.has('ArrowRight') || keys.has('KeyD')) { inRoll += 1; kbUsed = true; }
-  if (keys.has('ArrowUp') || keys.has('KeyW')) { inPitch += 1; kbUsed = true; }
-  if (keys.has('ArrowDown') || keys.has('KeyS')) { inPitch -= 1; kbUsed = true; }
-
-  if (!kbUsed && mouseDragging) {
-    inRoll = mouseRoll;
-    inPitch = -mousePitch;
-  } else if (!kbUsed && imuActive) {
-    const dz = 0.045;
-    const r = Math.abs(imuRoll) < dz ? 0 : (imuRoll - Math.sign(imuRoll) * dz) / (1 - dz);
-    const p = Math.abs(imuPitch) < dz ? 0 : (imuPitch - Math.sign(imuPitch) * dz) / (1 - dz);
-    inRoll = Math.max(-1, Math.min(1, r * 1.5));
-    inPitch = Math.max(-1, Math.min(1, p * 1.5));
-  }
-
-  // Flight-stick mapping: positive pitch input = push nose forward -> dive (negative climb pitch)
-  const targetPitch = (flightStickPitch ? -inPitch : inPitch) * 0.62;
-  const targetRoll = inRoll * 0.82;
-
-  const smooth = 1 - Math.exp(-8.5 * dt);
-  plane.roll += (targetRoll - plane.roll) * smooth;
-  plane.pitch += (targetPitch - plane.pitch) * smooth;
-
-  // Barrel Roll & Invulnerability timers
-  plane.barrelCooldown = Math.max(0, plane.barrelCooldown - dt);
-  plane.invulnTimer = Math.max(0, plane.invulnTimer - dt);
-  if (plane.barrelTimer > 0) {
-    plane.barrelTimer = Math.max(0, plane.barrelTimer - dt);
-  }
-
-  // Jet-Boost energy & thrust
-  const boostWant = imuBoostHeld || keys.has('Space');
-  if (boostWant && plane.boostEnergy > 0.05) {
-    if (!plane.boosting) shell.sfx.whoosh(1.4);
-    plane.boosting = true;
-    plane.boostEnergy = Math.max(0, plane.boostEnergy - dt * 0.42);
-    if (Math.random() < 0.65) {
-      const py = viewH * 0.81 - plane.pitch * 26;
-      spawnFxBurst('smoke', viewW * 0.5 - 38, py + 8, 1, 70, { size: 32, additive: false, color: '#e0f2fe', vyBias: 95 });
-    }
-  } else {
+    plane.pitch = Math.cos(totalTime * 0.8) * 0.11;
     plane.boosting = false;
-    plane.boostEnergy = Math.min(1, plane.boostEnergy + dt * 0.16);
-  }
+    plane.barrelTimer = 0;
+    plane.invulnTimer = 0;
+  } else {
+    if (gameMode === 'timed') {
+      timeLeft -= dt;
+      if (timeLeft <= 0) {
+        timeLeft = 0;
+        endFlight('time');
+        return;
+      }
+    }
 
-  // Authentic Glider Energy Physics:
-  // Diving (pitch < 0) converts altitude into thrilling speed!
-  // Climbing (pitch > 0) converts airspeed into altitude!
-  const diveAccel = -Math.sin(plane.pitch) * 145;
-  const boostAccel = plane.boosting ? 135 : 0;
-  const cruiseDrag = (plane.speed - 140) * 0.68;
-  plane.speed += (diveAccel + boostAccel - cruiseDrag) * dt;
-  plane.speed = Math.max(88, Math.min(265, plane.speed));
-  if (plane.speed > maxSpeedReached) maxSpeedReached = plane.speed;
+    // Read Roll & Pitch Controls (Keyboard / Mouse / StickS3)
+    let inRoll = 0;
+    let inPitch = 0;
+    let kbUsed = false;
+    if (keys.has('ArrowLeft') || keys.has('KeyA')) { inRoll -= 1; kbUsed = true; }
+    if (keys.has('ArrowRight') || keys.has('KeyD')) { inRoll += 1; kbUsed = true; }
+    if (keys.has('ArrowUp') || keys.has('KeyW')) { inPitch += 1; kbUsed = true; }
+    if (keys.has('ArrowDown') || keys.has('KeyS')) { inPitch -= 1; kbUsed = true; }
 
-  // Forward & Vertical & Banked Lateral Velocity
-  plane.z += plane.speed * dt;
-  const liftBias = (plane.speed - 115) * 0.08; // stall sink if too slow, crisp lift if fast
-  plane.y += (Math.sin(plane.pitch) * plane.speed * 0.72 + liftBias) * dt;
-  plane.x += Math.sin(plane.roll) * plane.speed * 0.92 * dt;
+    if (!kbUsed && mouseDragging) {
+      inRoll = mouseRoll;
+      inPitch = -mousePitch;
+    } else if (!kbUsed && imuActive) {
+      const dz = 0.045;
+      const r = Math.abs(imuRoll) < dz ? 0 : (imuRoll - Math.sign(imuRoll) * dz) / (1 - dz);
+      const p = Math.abs(imuPitch) < dz ? 0 : (imuPitch - Math.sign(imuPitch) * dz) / (1 - dz);
+      inRoll = Math.max(-1, Math.min(1, r * 1.5));
+      inPitch = Math.max(-1, Math.min(1, p * 1.5));
+    }
 
-  // Canyon wall corridor clamp (gentle wind-shear pushback from cliffs)
-  const cx = canyonCenterX(plane.z);
-  const relX = plane.x - cx;
-  const MAX_W = 148;
-  if (Math.abs(relX) > MAX_W) {
-    plane.x = cx + Math.sign(relX) * MAX_W;
-    plane.roll *= 0.8;
-  }
+    const targetPitch = (flightStickPitch ? -inPitch : inPitch) * 0.62;
+    const targetRoll = inRoll * 0.82;
+    const smooth = 1 - Math.exp(-8.5 * dt);
+    plane.roll += (targetRoll - plane.roll) * smooth;
+    plane.pitch += (targetPitch - plane.pitch) * smooth;
 
-  // Cloud-sea floor & high sky ceiling
-  if (plane.y < 14) {
-    plane.y = 14;
-    plane.pitch = Math.max(0.12, plane.pitch);
-    plane.speed = Math.max(105, plane.speed * 0.95);
-  } else if (plane.y > 142) {
-    plane.y = 142;
-    plane.pitch = Math.min(0, plane.pitch);
-  }
+    plane.barrelCooldown = Math.max(0, plane.barrelCooldown - dt);
+    plane.invulnTimer = Math.max(0, plane.invulnTimer - dt);
+    if (plane.barrelTimer > 0) plane.barrelTimer = Math.max(0, plane.barrelTimer - dt);
 
-  // Spawn ahead & prune behind
-  while (nextSpawnZ < plane.z + 1850) {
-    spawnSegmentAt(nextSpawnZ);
-    nextSpawnZ += 205;
-  }
-  worldObjects = worldObjects.filter((o) => o.z > plane.z - 60);
+    const boostWant = imuBoostHeld || keys.has('Space');
+    if (boostWant && plane.boostEnergy > 0.05) {
+      if (!plane.boosting) shell.sfx.whoosh(1.4);
+      plane.boosting = true;
+      plane.boostEnergy = Math.max(0, plane.boostEnergy - dt * 0.42);
+    } else {
+      plane.boosting = false;
+      plane.boostEnergy = Math.min(1, plane.boostEnergy + dt * 0.16);
+    }
 
-  // Check collisions with Hoops, Thermals & Floating Rock Arches
-  for (const obj of worldObjects) {
-    const dz = obj.z - plane.z;
-    if (Math.abs(dz) > 22) continue;
+    // Authentic Glider Energy Physics
+    const diveAccel = -Math.sin(plane.pitch) * 145;
+    const boostAccel = plane.boosting ? 135 : 0;
+    const cruiseDrag = (plane.speed - 140) * 0.68;
+    plane.speed += (diveAccel + boostAccel - cruiseDrag) * dt;
+    plane.speed = Math.max(88, Math.min(265, plane.speed));
+    if (plane.speed > maxSpeedReached) maxSpeedReached = plane.speed;
 
-    if (obj.type === 'hoop' && !obj.hit) {
-      const d = Math.hypot(plane.x - obj.x, plane.y - obj.y);
-      const catchR = obj.r + (plane.barrelTimer > 0 ? 15 : 8);
-      if (d < catchR) {
-        obj.hit = true;
-        hoopsCleared++;
-        combo = Math.min(10, combo + 1);
-        const bullseye = d < obj.r * 0.48;
-        const rollBonus = plane.barrelTimer > 0 ? 250 : 0;
-        const pts = (obj.gold ? 500 : 250) * combo + (bullseye ? 150 : 0) + rollBonus;
-        score += pts;
-        plane.boostEnergy = Math.min(1, plane.boostEnergy + 0.25);
-        plane.speed = Math.min(265, plane.speed + 18);
-        shell.sfx.chime(Math.min(11, combo + 1));
-        spawnFxBurst('star', viewW * 0.5, viewH * 0.48, 14, 340, { size: 54, additive: true, color: '#fde047' });
-        spawnFxBurst('flare', viewW * 0.5, viewH * 0.48, 6, 200, { size: 84, additive: true, color: '#38bdf8' });
-        if (rollBonus > 0) {
-          addCallout(`🌀 桶滚穿环! +${pts}`, '#f472b6', 1.2);
-        } else if (bullseye) {
-          addCallout(`🎯 完美正中! +${pts} (x${combo})`, '#fde047', 1.15);
-        } else {
-          addCallout(`✨ 穿环成功 +${pts} (x${combo})`, '#34f5a8', 1.0);
+    plane.z += plane.speed * dt;
+    const liftBias = (plane.speed - 115) * 0.08;
+    plane.y += (Math.sin(plane.pitch) * plane.speed * 0.72 + liftBias) * dt;
+    plane.x += Math.sin(plane.roll) * plane.speed * 0.92 * dt;
+
+    const cx = canyonCenterX(plane.z);
+    const relX = plane.x - cx;
+    const MAX_W = 148;
+    if (Math.abs(relX) > MAX_W) {
+      plane.x = cx + Math.sign(relX) * MAX_W;
+      plane.roll *= 0.8;
+    }
+
+    if (plane.y < 14) {
+      plane.y = 14;
+      plane.pitch = Math.max(0.12, plane.pitch);
+      plane.speed = Math.max(105, plane.speed * 0.95);
+    } else if (plane.y > 142) {
+      plane.y = 142;
+      plane.pitch = Math.min(0, plane.pitch);
+    }
+
+    // Check Collisions with 3D Hoops, Thermals & Canyon Rock Arches
+    for (const obj of worldObjects) {
+      const dz = obj.z - plane.z;
+      if (Math.abs(dz) > 24) continue;
+
+      if (obj.type === 'hoop' && !obj.hit) {
+        const d = Math.hypot(plane.x - obj.x, plane.y - obj.y);
+        const catchR = obj.r + (plane.barrelTimer > 0 ? 15 : 8);
+        if (d < catchR) {
+          obj.hit = true;
+          if (obj.mesh) obj.mesh.visible = false;
+          hoopsCleared++;
+          combo = Math.min(10, combo + 1);
+          const bullseye = d < obj.r * 0.48;
+          const rollBonus = plane.barrelTimer > 0 ? 250 : 0;
+          const pts = (obj.gold ? 500 : 250) * combo + (bullseye ? 150 : 0) + rollBonus;
+          score += pts;
+          plane.boostEnergy = Math.min(1, plane.boostEnergy + 0.25);
+          plane.speed = Math.min(265, plane.speed + 18);
+          shell.sfx.chime(Math.min(11, combo + 1));
+
+          const burstOrigin = new THREE.Vector3(plane.x, plane.y, -plane.z - 5);
+          for (let k = 0; k < 16; k++) {
+            const a = (k / 16) * Math.PI * 2;
+            spawn3DParticle(
+              burstOrigin,
+              new THREE.Vector3(Math.cos(a) * 32, Math.sin(a) * 32, -plane.speed * 0.4),
+              obj.gold ? 0xfde047 : 0x38e8ff,
+              1.6,
+              0.55,
+              true
+            );
+          }
+
+          if (rollBonus > 0) addCallout(`🌀 桶滚穿环! +${pts}`, '#f472b6', 1.2);
+          else if (bullseye) addCallout(`🎯 完美正中! +${pts} (x${combo})`, '#fde047', 1.15);
+          else addCallout(`✨ 穿环成功 +${pts} (x${combo})`, '#34f5a8', 1.0);
         }
-      }
-    } else if (obj.type === 'thermal' && !obj.used) {
-      const dx = Math.abs(plane.x - obj.x);
-      if (dx < obj.r + 12) {
-        obj.used = true;
-        thermalsHit++;
-        plane.y = Math.min(138, plane.y + 34);
-        plane.speed = Math.min(265, plane.speed + 28);
-        plane.boostEnergy = Math.min(1, plane.boostEnergy + 0.4);
-        score += 300;
-        thermalGlow = 1;
-        shell.sfx.whoosh(1.55);
-        shell.sfx.tone({ freq: 440, endFreq: 880, duration: 0.32, type: 'sine', gain: 0.16 });
-        spawnFxBurst('smoke', viewW * 0.5, viewH * 0.72, 12, 220, { size: 68, additive: false, color: '#bae6fd', vyBias: -240 });
-        spawnFxBurst('star', viewW * 0.5, viewH * 0.62, 10, 260, { size: 46, additive: true, color: '#67e8f9', vyBias: -180 });
-        addCallout('💨 热气流急速攀升! +300', '#38bdf8', 1.15);
-      }
-    } else if (obj.type === 'arch' && !obj.passed && !obj.collided) {
-      const dx = Math.abs(plane.x - obj.x);
-      const dy = Math.abs(plane.y - obj.y);
-      // Safe hole inside the arch!
-      const insideOpening = dx < obj.spanW * 0.56 && dy < obj.spanH * 0.62;
-      const hitRockRing = !insideOpening && dx < obj.spanW * 1.05 && dy < obj.spanH * 1.05;
-      if (insideOpening) {
-        obj.passed = true;
-        const pts = 350 + (plane.barrelTimer > 0 ? 250 : 0);
-        score += pts;
-        shell.sfx.chime(8);
-        addCallout(plane.barrelTimer > 0 ? `🪨 桶滚穿拱门! +${pts}` : `🪨 勇穿巨岩拱门! +${pts}`, '#fbbf24', 1.1);
-      } else if (hitRockRing) {
-        obj.collided = true;
-        if (plane.invulnTimer > 0) {
-          score += 250;
-          shell.sfx.clang();
-          addCallout('🛡️ 桶滚无敌弹开岩石! +250', '#34f5a8', 1.1);
-        } else {
-          lives--;
-          combo = 1;
-          plane.speed = Math.max(95, plane.speed * 0.72);
-          plane.invulnTimer = 1.1;
-          shakeAmt = 10;
-          damageFlash = 0.7;
-          shell.sfx.boom();
-          addCallout('💥 擦撞浮空岩! 护盾 -1', '#f87171', 1.15);
-          if (lives <= 0) {
-            endFlight('crash');
-            return;
+      } else if (obj.type === 'thermal' && !obj.used) {
+        if (Math.abs(plane.x - obj.x) < obj.r + 12) {
+          obj.used = true;
+          thermalsHit++;
+          plane.y = Math.min(138, plane.y + 34);
+          plane.speed = Math.min(265, plane.speed + 28);
+          plane.boostEnergy = Math.min(1, plane.boostEnergy + 0.4);
+          score += 300;
+          thermalGlow = 1;
+          shell.sfx.whoosh(1.55);
+          shell.sfx.tone({ freq: 440, endFreq: 880, duration: 0.32, type: 'sine', gain: 0.16 });
+          for (let k = 0; k < 12; k++) {
+            spawn3DParticle(
+              new THREE.Vector3(plane.x + (Math.random() - 0.5) * 14, plane.y - 2, -plane.z - 9),
+              new THREE.Vector3((Math.random() - 0.5) * 14, 34 + Math.random() * 20, -plane.speed * 0.55),
+              0x67e8f9,
+              1.1,
+              0.55,
+              true
+            );
+          }
+          addCallout('💨 热气流急速攀升! +300', '#38bdf8', 1.15);
+        }
+      } else if (obj.type === 'arch' && !obj.passed && !obj.collided) {
+        const dx = Math.abs(plane.x - obj.x);
+        const dy = Math.abs(plane.y - obj.y);
+        const insideOpening = dx < obj.spanW * 0.56 && dy < obj.spanH * 0.62;
+        const hitRockRing = !insideOpening && dx < obj.spanW * 1.05 && dy < obj.spanH * 1.05;
+        if (insideOpening) {
+          obj.passed = true;
+          const pts = 350 + (plane.barrelTimer > 0 ? 250 : 0);
+          score += pts;
+          shell.sfx.chime(8);
+          addCallout(plane.barrelTimer > 0 ? `🪨 桶滚穿拱门! +${pts}` : `🪨 勇穿巨岩拱门! +${pts}`, '#fbbf24', 1.1);
+        } else if (hitRockRing) {
+          obj.collided = true;
+          if (plane.invulnTimer > 0) {
+            score += 250;
+            shell.sfx.clang();
+            addCallout('🛡️ 桶滚无敌弹开岩石! +250', '#34f5a8', 1.1);
+          } else {
+            lives--;
+            combo = 1;
+            plane.speed = Math.max(95, plane.speed * 0.72);
+            plane.invulnTimer = 1.1;
+            shakeAmt = 10;
+            damageFlash = 0.7;
+            shell.sfx.boom();
+            addCallout('💥 擦撞浮空岩! 护盾 -1', '#f87171', 1.15);
+            if (lives <= 0) {
+              endFlight('crash');
+              return;
+            }
           }
         }
       }
     }
+
+    score += Math.round(plane.speed * dt * 0.25);
+
+    // Update HUD Elements
+    hudScore.textContent = score.toLocaleString();
+    hudHoops.textContent = String(hoopsCleared);
+    hudCombo.textContent = `x${combo}`;
+    hudTime.textContent = gameMode === 'timed' ? `${Math.ceil(timeLeft)}s` : '∞';
+    hudLives.textContent = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+    hudSpd.textContent = `${Math.round(plane.speed)} kt`;
+    hudAlt.textContent = `${Math.round(plane.y * 4.5)} m`;
+    hudBoostBar.style.width = `${(plane.boostEnergy * 100).toFixed(0)}%`;
+    const rollReady = 1 - Math.min(1, plane.barrelCooldown / 1.65);
+    hudRollBar.style.width = `${(rollReady * 100).toFixed(0)}%`;
   }
 
-  // Distance score tick
-  score += Math.round(plane.speed * dt * 0.25);
-
-  // Update 3D Wind Streaks
-  for (const w of windStreaks) {
-    w.z -= plane.speed * dt * 1.45;
-    if (w.z <= 8) {
-      w.z = 480 + Math.random() * 140;
-      w.x = plane.x + (Math.random() - 0.5) * 290;
-      w.y = plane.y + (Math.random() - 0.5) * 110;
+  // Spawn Canyon Segments Ahead & Cleanly Prune Behind
+  while (nextSpawnZ < plane.z + 1950) {
+    spawnSegmentAt(nextSpawnZ);
+    nextSpawnZ += 205;
+  }
+  for (let i = worldObjects.length - 1; i >= 0; i--) {
+    if (worldObjects[i].z < plane.z - 90) {
+      if (worldObjects[i].mesh) worldGroup.remove(worldObjects[i].mesh);
+      worldObjects.splice(i, 1);
     }
   }
 
-  // Update HUD
-  hudScore.textContent = score.toLocaleString();
-  hudHoops.textContent = String(hoopsCleared);
-  hudCombo.textContent = `x${combo}`;
-  hudTime.textContent = gameMode === 'timed' ? `${Math.ceil(timeLeft)}s` : '∞';
-  hudLives.textContent = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
-  hudSpd.textContent = `${Math.round(plane.speed)} kt`;
-  hudAlt.textContent = `${Math.round(plane.y * 4.5)} m`;
-  hudBoostBar.style.width = `${(plane.boostEnergy * 100).toFixed(0)}%`;
-  const rollReady = 1 - Math.min(1, plane.barrelCooldown / 1.65);
-  hudRollBar.style.width = `${(rollReady * 100).toFixed(0)}%`;
-}
+  // Update Continuous Scrolling 3D Canyon Corridor, Sky Dome & River/Cloud Floor
+  updateCanyonRibbon(plane.z);
+  skyDome.position.set(plane.x, plane.y, -plane.z);
+  riverPlane.position.set(canyonCenterX(plane.z + 500), -4, -plane.z - 800);
+  cloudSeaPlane.position.set(canyonCenterX(plane.z + 500), 6.5 + Math.sin(totalTime * 0.8) * 0.8, -plane.z - 800);
 
-// 3D Camera Projection with Full Bank Roll & Pitch!
-function project3D(wx, wy, wz) {
-  const dz = wz - plane.z;
-  if (dz <= 6) return null;
-
-  const dx = wx - plane.x;
-  const dy = wy - plane.y;
-
-  // Apply aircraft pitch rotation (vertical) & bank roll rotation
-  const cosR = Math.cos(-plane.roll * 0.72);
-  const sinR = Math.sin(-plane.roll * 0.72);
-  const rx = dx * cosR - dy * sinR;
-  const ry = dx * sinR + dy * cosR;
-
-  const fov = Math.min(viewW, viewH) * 0.92;
-  const scale = fov / dz;
-  const pitchShift = plane.pitch * viewH * 0.44;
-  return {
-    sx: viewW * 0.5 + rx * scale,
-    sy: viewH * 0.48 - ry * scale + pitchShift,
-    scale,
-    dz,
-  };
-}
-
-function renderScene() {
-  const shx = shakeAmt > 0.2 ? (Math.random() - 0.5) * shakeAmt * 2 : 0;
-  const shy = shakeAmt > 0.2 ? (Math.random() - 0.5) * shakeAmt * 2 : 0;
-
-  ctx.save();
-  ctx.translate(shx, shy);
-
-  // Banked Sky & Golden Cloud-Sea Backdrop
-  const pitchOffset = plane.pitch * viewH * 0.44;
-  const bankAngle = -plane.roll * 0.72;
-
-  ctx.save();
-  ctx.translate(viewW * 0.5, viewH * 0.48 + pitchOffset);
-  ctx.rotate(bankAngle);
-
-  const diag = Math.hypot(viewW, viewH) * 1.4;
-  // Upper Sky Dome
-  const skyGrad = ctx.createLinearGradient(0, -diag * 0.6, 0, 20);
-  skyGrad.addColorStop(0, '#0c2340');
-  skyGrad.addColorStop(0.45, '#0284c7');
-  skyGrad.addColorStop(0.82, '#7dd3fc');
-  skyGrad.addColorStop(1, '#fef08a');
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(-diag, -diag, diag * 2, diag + 20);
-
-  // Radiant Sun on Horizon + Kenney Lens Flare
-  const sunG = ctx.createRadialGradient(0, -50, 8, 0, -50, 190);
-  sunG.addColorStop(0, 'rgba(255, 253, 230, 0.98)');
-  sunG.addColorStop(0.35, 'rgba(253, 224, 71, 0.45)');
-  sunG.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = sunG;
-  ctx.beginPath();
-  ctx.arc(0, -50, 190, 0, Math.PI * 2);
-  ctx.fill();
-  sprites.draw(ctx, 'flare', 0, -50, 320, 320, { rot: totalTime * 0.2, alpha: 0.65, additive: true });
-
-  // Lower Cloud-Sea Deck
-  const cloudGrad = ctx.createLinearGradient(0, 0, 0, diag * 0.65);
-  cloudGrad.addColorStop(0, '#fde68a');
-  cloudGrad.addColorStop(0.18, '#f8fafc');
-  cloudGrad.addColorStop(0.55, '#bae6fd');
-  cloudGrad.addColorStop(1, '#0c4a6e');
-  ctx.fillStyle = cloudGrad;
-  ctx.fillRect(-diag, 0, diag * 2, diag);
-
-  // Real Kenney Tappy Plane + Scenic Parallax Sky / Mountains / Dual Cloud Layers!
-  ctx.save();
-  ctx.translate(-diag, 0);
-  const bgSpan = diag * 2;
-  sprites.drawParallax(ctx, 'skyBg', plane.x * 0.42 + plane.z * 0.04, -320, bgSpan, 340, { alpha: 0.48 });
-  sprites.drawParallax(ctx, 'clouds2', plane.x * 0.62 + totalTime * 18, -260, bgSpan, 180, { alpha: 0.56 });
-  sprites.drawParallax(ctx, 'mountains', plane.x * 0.85 + plane.z * 0.06, -185, bgSpan, 200, { alpha: 0.82 });
-  const drewClouds1 = sprites.drawParallax(ctx, 'clouds1', plane.x * 1.45 + totalTime * 32, -62, bgSpan, 175, { alpha: 0.86 });
-  ctx.restore();
-
-  if (!drewClouds1) {
-    // Procedural cloud puffs fallback while images load
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-    for (let i = -8; i <= 8; i++) {
-      const cxp = i * 140 - ((plane.x * 1.2) % 140);
-      ctx.beginPath();
-      ctx.ellipse(cxp, 16 + Math.sin(i * 1.7) * 10, 110, 26, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
+  // Position & Bank the 3D ASK-21 Mi Glider
+  let visualRoll = plane.roll * 0.88;
+  if (plane.barrelTimer > 0) {
+    const prog = 1 - plane.barrelTimer / 0.62;
+    visualRoll += prog * Math.PI * 2 * plane.barrelDir;
   }
-  ctx.restore();
+  gliderRoot.position.set(plane.x, plane.y, -plane.z);
+  // Three.js right-handed space: +X right, +Y up, -Z forward
+  // Positive pitch (climb) -> +rotation.x; Positive roll (bank right) -> -rotation.z!
+  gliderAttitude.rotation.set(plane.pitch * 0.78, -plane.roll * 0.16, -visualRoll);
 
-  // Render 3D Canyon Walls (back-to-front strips)
-  const canyonStep = 95;
-  const startSlice = Math.floor(plane.z / canyonStep) * canyonStep + canyonStep;
-  for (let z = startSlice + canyonStep * 18; z >= startSlice; z -= canyonStep) {
-    const zNext = z + canyonStep;
-    const cx1 = canyonCenterX(z);
-    const cx2 = canyonCenterX(zNext);
-    const fog = Math.min(1, (z - plane.z) / 1850);
+  // Jet-Boost Flame & Wingtip Contrails
+  boostFlame.visible = plane.boosting;
+  if (plane.boosting) {
+    boostFlame.scale.set(1, 1, 0.85 + Math.random() * 0.7);
+  }
+  barrelShieldMesh.visible = plane.invulnTimer > 0;
+  if (plane.invulnTimer > 0) {
+    barrelShieldMesh.rotation.z += dt * 7.5;
+    barrelShieldMesh.rotation.x = Math.sin(totalTime * 10) * 0.28;
+  }
 
+  // Emit subtle white contrail puffs from both wingtips (±8.1m)
+  if (Math.random() < (plane.boosting ? 0.95 : 0.45)) {
     for (const side of [-1, 1]) {
-      const wallX1 = cx1 + side * 195;
-      const wallX2 = cx2 + side * 195;
-      const h1 = 155 + Math.sin(z * 0.009 + side) * 38;
-      const h2 = 155 + Math.sin(zNext * 0.009 + side) * 38;
-
-      const b1 = project3D(wallX1, -12, z);
-      const t1 = project3D(wallX1 + side * 26, h1, z);
-      const b2 = project3D(wallX2, -12, zNext);
-      const t2 = project3D(wallX2 + side * 26, h2, zNext);
-      if (!b1 || !t1 || !b2 || !t2) continue;
-
-      const r = Math.round(186 * (1 - fog) + 180 * fog);
-      const g = Math.round(88 * (1 - fog) + 210 * fog);
-      const b = Math.round(62 * (1 - fog) + 238 * fog);
-      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-      ctx.beginPath();
-      ctx.moveTo(b1.sx, b1.sy);
-      ctx.lineTo(t1.sx, t1.sy);
-      ctx.lineTo(t2.sx, t2.sy);
-      ctx.lineTo(b2.sx, b2.sy);
-      ctx.closePath();
-      ctx.fill();
-
-      // Sunlit rim highlight along cliff top
-      ctx.strokeStyle = `rgba(254, 215, 170, ${(1 - fog) * 0.45})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(t1.sx, t1.sy);
-      ctx.lineTo(t2.sx, t2.sy);
-      ctx.stroke();
+      const tipLocal = new THREE.Vector3(side * 8.1, 0.15, 0.6);
+      tipLocal.applyEuler(gliderAttitude.rotation).add(gliderRoot.position);
+      spawn3DParticle(
+        tipLocal,
+        new THREE.Vector3(0, 0.5, 8),
+        plane.boosting ? 0xbae6fd : 0xffffff,
+        plane.boosting ? 0.9 : 0.55,
+        0.48,
+        false
+      );
     }
   }
 
-  // Sort 3D World Objects Far -> Near (Painter's Order)
-  const sorted = [...worldObjects].sort((a, b) => b.z - a.z);
-  for (const obj of sorted) {
-    if (obj.z <= plane.z + 8 || obj.z > plane.z + 1850) continue;
-    const fog = Math.max(0, Math.min(1, (obj.z - plane.z) / 1850));
-
-    if (obj.type === 'spire') {
-      drawSpire(obj, fog);
-    } else if (obj.type === 'thermal') {
-      drawThermal(obj, fog);
-    } else if (obj.type === 'arch') {
-      drawRockArch(obj, fog);
-    } else if (obj.type === 'hoop' && !obj.hit) {
-      drawHoop(obj, fog);
+  // Update 3D Wind Speed Streaks
+  const speedNorm = Math.max(0, (plane.speed - 105) / 160);
+  windMat.opacity = Math.min(0.65, speedNorm * 0.42 + (plane.boosting ? 0.25 : 0));
+  windMat.color.setHex(plane.boosting ? 0x7dd3fc : 0xffffff);
+  for (const w of windMeshes) {
+    w.userData.dz -= plane.speed * dt * 1.45;
+    if (w.userData.dz < -35) {
+      w.userData.dz = 440 + Math.random() * 140;
+      w.userData.ox = (Math.random() - 0.5) * 260;
+      w.userData.oy = (Math.random() - 0.5) * 110;
     }
+    w.position.set(plane.x + w.userData.ox, Math.max(10, plane.y + w.userData.oy), -plane.z - w.userData.dz);
+    w.scale.z = plane.boosting ? 2.1 : 1.0 + speedNorm * 0.8;
   }
 
-  // 3D Wind Speed Streaks
-  const streakAlpha = Math.min(0.75, (plane.speed - 110) / 170 + (plane.boosting ? 0.35 : 0));
-  if (streakAlpha > 0.05) {
-    ctx.strokeStyle = plane.boosting ? `rgba(56, 189, 248, ${streakAlpha})` : `rgba(255, 255, 255, ${streakAlpha * 0.6})`;
-    ctx.lineWidth = plane.boosting ? 2.4 : 1.5;
-    for (const w of windStreaks) {
-      const p1 = project3D(w.x, w.y, plane.z + w.z);
-      const p2 = project3D(w.x, w.y, plane.z + w.z + w.len * (plane.boosting ? 2.1 : 1));
-      if (!p1 || !p2) continue;
-      ctx.beginPath();
-      ctx.moveTo(p1.sx, p1.sy);
-      ctx.lineTo(p2.sx, p2.sy);
-      ctx.stroke();
-    }
-  }
+  // Chase Camera with Dynamic FOV, Smooth Follow & Subtle Roll Tilt!
+  const targetFov = plane.boosting ? 73 : 60 + speedNorm * 7;
+  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+  camera.updateProjectionMatrix();
 
-  // Banked Cockpit Artificial Horizon & Flight Path HUD
+  const shX = shakeAmt > 0.2 ? (Math.random() - 0.5) * shakeAmt * 0.45 : 0;
+  const shY = shakeAmt > 0.2 ? (Math.random() - 0.5) * shakeAmt * 0.45 : 0;
+  const camX = plane.x - Math.sin(plane.roll) * 3.8 + shX;
+  const camY = plane.y + 5.2 - plane.pitch * 3.8 + shY;
+  const camZ = -plane.z + 20.5 + (plane.boosting ? 2.0 : 0);
+
+  camera.position.set(camX, camY, camZ);
+  camera.lookAt(
+    plane.x + Math.sin(plane.roll) * 16,
+    plane.y + 0.8 + Math.sin(plane.pitch) * 36,
+    -plane.z - 120
+  );
+  // Subtle horizon bank following roll (gentle for comfort while aircraft banks dramatically!)
+  camera.rotateZ(-plane.roll * 0.22);
+
+  // Move Sun Shadow Frustum with Player
+  sunLight.position.set(plane.x + 120, plane.y + 180, -plane.z - 110);
+  sunLight.target.position.set(plane.x, plane.y, -plane.z - 35);
+}
+
+// ==================== 2D AVIATION HUD OVERLAY ====================
+
+function renderHudOverlay() {
+  hctx.clearRect(0, 0, viewW, viewH);
+
   if (state === 'playing') {
-    drawCockpitHUD();
-  }
+    const cx = viewW * 0.5;
+    const cy = viewH * 0.46;
+    hctx.save();
 
-  // Foreground Glider Aircraft (3-frame animated sprite, performs full 360° Barrel Roll!)
-  drawGliderModel();
-
-  // Screen-space Sparkle, Thermal Puff & Exhaust Particles
-  for (const p of particles) {
-    const a = Math.max(0, p.life / p.maxLife);
-    if (!sprites.draw(ctx, p.sprite, p.x, p.y, p.size, p.size, { rot: p.rot || 0, alpha: a * (p.additive ? 0.9 : 0.45), additive: !!p.additive })) {
-      ctx.save();
-      ctx.globalAlpha = a * 0.7;
-      ctx.fillStyle = p.color || '#fde047';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * 0.16, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+    // Banked Artificial Horizon Pitch Ladder
+    hctx.save();
+    hctx.translate(cx, cy);
+    hctx.rotate(-plane.roll * 0.55);
+    const pOff = plane.pitch * 115;
+    hctx.strokeStyle = 'rgba(52, 245, 168, 0.55)';
+    hctx.lineWidth = 1.8;
+    for (let i = -2; i <= 2; i++) {
+      const y = pOff + i * 34;
+      const w = i === 0 ? 72 : 40;
+      hctx.beginPath();
+      hctx.moveTo(-w, y); hctx.lineTo(-18, y);
+      hctx.moveTo(18, y); hctx.lineTo(w, y);
+      hctx.stroke();
     }
+    hctx.restore();
+
+    // Center Flight-Path Reticle
+    hctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+    hctx.lineWidth = 2;
+    hctx.beginPath();
+    hctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    hctx.moveTo(cx - 20, cy); hctx.lineTo(cx - 9, cy);
+    hctx.moveTo(cx + 9, cy); hctx.lineTo(cx + 20, cy);
+    hctx.moveTo(cx, cy - 9); hctx.lineTo(cx, cy - 17);
+    hctx.stroke();
+
+    // Top Bank Arc Indicator
+    hctx.strokeStyle = 'rgba(125, 211, 252, 0.5)';
+    hctx.lineWidth = 2;
+    hctx.beginPath();
+    hctx.arc(cx, cy, 128, -Math.PI * 0.72, -Math.PI * 0.28);
+    hctx.stroke();
+
+    const bAng = -Math.PI * 0.5 + plane.roll * 0.7;
+    hctx.fillStyle = '#fde047';
+    hctx.beginPath();
+    hctx.arc(cx + Math.cos(bAng) * 128, cy + Math.sin(bAng) * 128, 5, 0, Math.PI * 2);
+    hctx.fill();
+    hctx.restore();
   }
 
-  // Thermal Glow / Damage Flash
+  // Thermal Glow / Damage Vignette
   if (thermalGlow > 0.01) {
-    ctx.fillStyle = `rgba(56, 189, 248, ${thermalGlow * 0.22})`;
-    ctx.fillRect(0, 0, viewW, viewH);
+    hctx.fillStyle = `rgba(56, 189, 248, ${thermalGlow * 0.22})`;
+    hctx.fillRect(0, 0, viewW, viewH);
   }
   if (damageFlash > 0.01) {
-    ctx.fillStyle = `rgba(248, 113, 113, ${damageFlash * 0.35})`;
-    ctx.fillRect(0, 0, viewW, viewH);
+    hctx.fillStyle = `rgba(248, 113, 113, ${damageFlash * 0.34})`;
+    hctx.fillRect(0, 0, viewW, viewH);
   }
 
   // Callouts
   callouts.forEach((c, idx) => {
     const a = Math.min(1, c.life / 0.35);
     const y = viewH * 0.24 - idx * 34 - (1 - c.life / c.maxLife) * 24;
-    ctx.save();
-    ctx.globalAlpha = a;
-    ctx.font = `900 ${Math.round(25 * c.scale)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.strokeStyle = 'rgba(7, 17, 32, 0.8)';
-    ctx.lineWidth = 5;
-    ctx.strokeText(c.text, viewW * 0.5, y);
-    ctx.fillStyle = c.color;
-    ctx.fillText(c.text, viewW * 0.5, y);
-    ctx.restore();
+    hctx.save();
+    hctx.globalAlpha = a;
+    hctx.font = `900 ${Math.round(26 * c.scale)}px -apple-system, sans-serif`;
+    hctx.textAlign = 'center';
+    hctx.strokeStyle = 'rgba(7, 17, 32, 0.88)';
+    hctx.lineWidth = 6;
+    hctx.strokeText(c.text, viewW * 0.5, y);
+    hctx.fillStyle = c.color;
+    hctx.fillText(c.text, viewW * 0.5, y);
+    hctx.restore();
   });
-
-  ctx.restore();
-}
-
-function drawSpire(obj, fog) {
-  const base = project3D(obj.x, -10, obj.z);
-  const top = project3D(obj.x, obj.h, obj.z);
-  if (!base || !top) return;
-  const w = obj.w * base.scale;
-  ctx.save();
-  ctx.globalAlpha = 1 - fog * 0.7;
-  ctx.fillStyle = '#9a3412';
-  ctx.beginPath();
-  ctx.moveTo(base.sx - w * 0.5, base.sy);
-  ctx.lineTo(top.sx - w * 0.25, top.sy);
-  ctx.lineTo(top.sx + w * 0.25, top.sy);
-  ctx.lineTo(base.sx + w * 0.5, base.sy);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawThermal(obj, fog) {
-  const bot = project3D(obj.x, 0, obj.z);
-  const top = project3D(obj.x, 155, obj.z);
-  if (!bot || !top) return;
-  const r = obj.r * bot.scale;
-
-  ctx.save();
-  ctx.globalAlpha = (1 - fog * 0.75) * (obj.used ? 0.35 : 0.85);
-  // Translucent vertical cyan updraft column
-  const colG = ctx.createLinearGradient(bot.sx - r, 0, bot.sx + r, 0);
-  colG.addColorStop(0, 'rgba(56, 189, 248, 0)');
-  colG.addColorStop(0.5, 'rgba(56, 189, 248, 0.36)');
-  colG.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = colG;
-  ctx.fillRect(bot.sx - r, top.sy, r * 2, bot.sy - top.sy);
-
-  // Rising spiral wind rings + billowing Kenney smoke thermal puffs!
-  ctx.strokeStyle = '#67e8f9';
-  ctx.lineWidth = Math.max(1.5, r * 0.08);
-  for (let i = 0; i < 6; i++) {
-    const frac = ((totalTime * 0.9 + i / 6 + obj.phase) % 1);
-    const ry = 10 + frac * 140;
-    const p = project3D(obj.x, ry, obj.z);
-    if (!p) continue;
-    const rr = obj.r * p.scale * (0.85 + Math.sin(frac * Math.PI) * 0.25);
-    const puffAlpha = Math.sin(frac * Math.PI) * (1 - fog * 0.75) * 0.52;
-    sprites.draw(ctx, 'smoke', p.sx, p.sy, rr * 2.1, rr * 1.4, { rot: totalTime * 1.2 + i, alpha: puffAlpha });
-    if (i % 2 === 0) {
-      sprites.draw(ctx, 'flare', p.sx, p.sy, rr * 1.35, rr * 1.35, { rot: totalTime * 2 + i, alpha: puffAlpha * 0.75, additive: true });
-    }
-    ctx.beginPath();
-    ctx.ellipse(p.sx, p.sy, rr, rr * 0.28, -plane.roll * 0.72, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawRockArch(obj, fog) {
-  const c = project3D(obj.x, obj.y, obj.z);
-  if (!c) return;
-  const sw = obj.spanW * c.scale;
-  const sh = obj.spanH * c.scale;
-  if (sw < 6) return;
-
-  ctx.save();
-  ctx.translate(c.sx, c.sy);
-  ctx.rotate(-plane.roll * 0.72);
-  ctx.globalAlpha = 1 - fog * 0.68;
-
-  // Floating Sandstone Ring/Arch with clear glowing flight opening in center
-  ctx.strokeStyle = '#7c2d12';
-  ctx.lineWidth = Math.max(4, sw * 0.36);
-  ctx.beginPath();
-  ctx.ellipse(0, 0, sw * 0.85, sh * 0.85, 0, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#ea580c';
-  ctx.lineWidth = Math.max(2, sw * 0.16);
-  ctx.beginPath();
-  ctx.ellipse(0, 0, sw * 0.85, sh * 0.85, 0, -Math.PI * 0.9, -Math.PI * 0.1);
-  ctx.stroke();
-
-  // Subtle green guide chevrons inside safe opening
-  ctx.strokeStyle = 'rgba(52, 245, 168, 0.55)';
-  ctx.lineWidth = Math.max(1.2, sw * 0.04);
-  ctx.setLineDash([6, 6]);
-  ctx.beginPath();
-  ctx.ellipse(0, 0, sw * 0.55, sh * 0.55, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
-}
-
-function drawHoop(obj, fog) {
-  const c = project3D(obj.x, obj.y, obj.z);
-  if (!c) return;
-  const r = obj.r * c.scale;
-  if (r < 4) return;
-
-  ctx.save();
-  ctx.translate(c.sx, c.sy);
-  ctx.rotate(-plane.roll * 0.72);
-  ctx.globalAlpha = 1 - fog * 0.6;
-
-  // Soft outer halo + additive Kenney flare glow
-  const halo = ctx.createRadialGradient(0, 0, r * 0.65, 0, 0, r * 1.45);
-  halo.addColorStop(0, obj.gold ? 'rgba(250, 204, 21, 0.65)' : 'rgba(56, 189, 248, 0.5)');
-  halo.addColorStop(1, 'rgba(250, 204, 21, 0)');
-  ctx.fillStyle = halo;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
-  ctx.fill();
-
-  sprites.draw(ctx, 'flare', 0, 0, r * (obj.gold ? 2.6 : 2.0), r * (obj.gold ? 2.6 : 2.0), { rot: totalTime * 0.8 + obj.phase, alpha: obj.gold ? 0.58 : 0.36, additive: true });
-
-  // Main Golden Ring
-  ctx.strokeStyle = obj.gold ? '#fde047' : '#fbbf24';
-  ctx.lineWidth = Math.max(2.5, r * 0.16);
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Spinning inner segmented arc
-  ctx.rotate(totalTime * 2.8 + obj.phase);
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = Math.max(1.5, r * 0.06);
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.78, 0, Math.PI * 0.7);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.78, Math.PI, Math.PI * 1.7);
-  ctx.stroke();
-
-  // Orbiting Kenney star sparkles around hoop circumference!
-  if (r > 10) {
-    const starCount = obj.gold ? 5 : 3;
-    const starSz = Math.max(14, r * 0.62);
-    for (let i = 0; i < starCount; i++) {
-      const a = (i / starCount) * Math.PI * 2;
-      const sx = Math.cos(a) * r;
-      const sy = Math.sin(a) * r;
-      const twinkle = 0.55 + 0.45 * Math.sin(totalTime * 9 + i * 1.7 + obj.phase);
-      sprites.draw(ctx, 'star', sx, sy, starSz * twinkle, starSz * twinkle, { rot: -totalTime * 2.2, alpha: 0.9 * twinkle, additive: true });
-    }
-  }
-
-  ctx.restore();
-}
-
-function drawCockpitHUD() {
-  const cx = viewW * 0.5;
-  const cy = viewH * 0.48;
-  ctx.save();
-
-  // Banked Horizon Pitch Ladder
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(-plane.roll * 0.72);
-  const pOff = plane.pitch * 120;
-  ctx.strokeStyle = 'rgba(52, 245, 168, 0.48)';
-  ctx.lineWidth = 1.6;
-  for (let i = -2; i <= 2; i++) {
-    const y = pOff + i * 36;
-    const w = i === 0 ? 74 : 42;
-    ctx.beginPath();
-    ctx.moveTo(-w, y); ctx.lineTo(-18, y);
-    ctx.moveTo(18, y); ctx.lineTo(w, y);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Center Flight-Path Crosshair
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-  ctx.moveTo(cx - 20, cy); ctx.lineTo(cx - 9, cy);
-  ctx.moveTo(cx + 9, cy); ctx.lineTo(cx + 20, cy);
-  ctx.moveTo(cx, cy - 9); ctx.lineTo(cx, cy - 17);
-  ctx.stroke();
-
-  // Top Bank Arc Indicator
-  ctx.strokeStyle = 'rgba(125, 211, 252, 0.45)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 130, -Math.PI * 0.72, -Math.PI * 0.28);
-  ctx.stroke();
-
-  const bAng = -Math.PI * 0.5 + plane.roll * 0.7;
-  ctx.fillStyle = '#fde047';
-  ctx.beginPath();
-  ctx.arc(cx + Math.cos(bAng) * 130, cy + Math.sin(bAng) * 130, 5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.restore();
-}
-
-function drawGliderModel() {
-  const cx = viewW * 0.5;
-  const cy = viewH * 0.81;
-  const span = Math.min(viewW * 0.32, 260);
-
-  let visualRoll = plane.roll * 0.58;
-  if (plane.barrelTimer > 0) {
-    const p = 1 - plane.barrelTimer / 0.62;
-    visualRoll += p * Math.PI * 2 * plane.barrelDir;
-  }
-
-  ctx.save();
-  ctx.translate(cx, cy - plane.pitch * 26);
-  ctx.rotate(visualRoll);
-
-  // Invulnerability / Barrel Roll Shield Aura + Star Sparkles
-  if (plane.invulnTimer > 0) {
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.8)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, span * 0.52, span * 0.32, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    const ox = Math.cos(totalTime * 9) * span * 0.48;
-    const oy = Math.sin(totalTime * 9) * span * 0.28;
-    sprites.draw(ctx, 'star', ox, oy, 56, 56, { rot: totalTime * 5, alpha: 0.9, additive: true });
-  }
-
-  // Animated 3-frame Kenney Tappy Plane sprite banking with player roll!
-  const animFps = plane.boosting ? 28 : 16;
-  const frameKey = PLANE_FRAMES[Math.floor(totalTime * animFps) % PLANE_FRAMES.length];
-  const planeW = Math.min(viewW * 0.22, 174);
-
-  if (sprites.get(frameKey)) {
-    // Jet-Boost Afterburner Flare & Smoke behind tail
-    if (plane.boosting) {
-      const fl = 68 + Math.random() * 44;
-      sprites.draw(ctx, 'flare', -planeW * 0.44, 6, fl * 1.45, fl * 1.15, { rot: totalTime * 4, alpha: 0.95, additive: true });
-      sprites.draw(ctx, 'star', -planeW * 0.5, 6, fl * 0.85, fl * 0.85, { rot: -totalTime * 6, alpha: 0.85, additive: true });
-    }
-
-    // Subtle wingtip contrail ribbons behind aircraft
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(-planeW * 0.42, -planeW * 0.16);
-    ctx.lineTo(-planeW * 0.76, -planeW * 0.04);
-    ctx.moveTo(-planeW * 0.42, planeW * 0.24);
-    ctx.lineTo(-planeW * 0.76, planeW * 0.36);
-    ctx.stroke();
-
-    // Soft drop shadow beneath aircraft
-    ctx.save();
-    ctx.fillStyle = 'rgba(12, 35, 64, 0.28)';
-    ctx.beginPath();
-    ctx.ellipse(0, planeW * 0.46, planeW * 0.38, planeW * 0.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Draw the animated 3-frame plane sprite tilted subtly by pitch as well
-    const pitchTilt = -plane.pitch * 0.32;
-    sprites.drawFit(ctx, frameKey, 0, 0, planeW, { rot: pitchTilt });
-    ctx.restore();
-    return;
-  }
-
-  // Procedural Swept Wing fallback while plane sprites load
-  const wingG = ctx.createLinearGradient(-span * 0.5, 0, span * 0.5, 0);
-  wingG.addColorStop(0, '#0284c7');
-  wingG.addColorStop(0.25, '#e0f2fe');
-  wingG.addColorStop(0.5, '#ffffff');
-  wingG.addColorStop(0.75, '#e0f2fe');
-  wingG.addColorStop(1, '#0284c7');
-
-  ctx.fillStyle = wingG;
-  ctx.beginPath();
-  ctx.moveTo(0, -28);
-  ctx.lineTo(span * 0.55, 10);
-  ctx.lineTo(span * 0.48, 22);
-  ctx.lineTo(14, 12);
-  ctx.lineTo(0, 26);
-  ctx.lineTo(-14, 12);
-  ctx.lineTo(-span * 0.48, 22);
-  ctx.lineTo(-span * 0.55, 10);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.fillStyle = '#38bdf8';
-  ctx.beginPath();
-  ctx.moveTo(-12, 10); ctx.lineTo(-22, -6); ctx.lineTo(-8, 4); ctx.closePath();
-  ctx.moveTo(12, 10); ctx.lineTo(22, -6); ctx.lineTo(8, 4); ctx.closePath();
-  ctx.fill();
-
-  if (plane.boosting) {
-    const fl = 28 + Math.random() * 24;
-    const flameG = ctx.createRadialGradient(0, 24, 2, 0, 24 + fl * 0.4, fl);
-    flameG.addColorStop(0, '#ffffff');
-    flameG.addColorStop(0.4, '#38bdf8');
-    flameG.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.fillStyle = flameG;
-    ctx.beginPath();
-    ctx.moveTo(-10, 22);
-    ctx.lineTo(0, 22 + fl);
-    ctx.lineTo(10, 22);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(-span * 0.52, 16);
-  ctx.lineTo(-span * 0.58, 52);
-  ctx.moveTo(span * 0.52, 16);
-  ctx.lineTo(span * 0.58, 52);
-  ctx.stroke();
-
-  ctx.restore();
 }
 
 // Main Loop
 let lastNow = performance.now();
 function loop(now) {
+  requestAnimationFrame(loop);
   const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
   lastNow = now;
   stepFlight(dt);
-  renderScene();
-  requestAnimationFrame(loop);
+  renderer.render(scene, camera);
+  renderHudOverlay();
 }
 requestAnimationFrame(loop);

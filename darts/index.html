@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>体感飞镖 501 · VoiceStick</title>
+  <title>体感飞镖 501 3D · VoiceStick PBR</title>
   <link rel="stylesheet" href="../shared/game-shell.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="vs-stage">
     <canvas id="game-canvas" class="vs-canvas"></canvas>
+    <canvas id="hud-canvas" class="dart-hud-canvas"></canvas>
+    <div id="darts-loading" class="dart-loading-pill">🎯 正在载入 3D 英式酒馆镖盘与 PBR 材质…</div>
   </div>
 
   <!-- Left Scoreboard HUD -->
@@ -41,11 +51,11 @@
   <!-- Start / End Overlay -->
   <div class="vs-overlay" id="start-overlay">
     <div class="vs-card">
-      <div class="dart-kicker">VOICESTICK PRO DARTS ARENA</div>
+      <div class="dart-kicker">3D BRITISH PUB DARTS LOUNGE · PBR</div>
       <h1 id="overlay-title">🎯 体感飞镖 501</h1>
       <p id="overlay-desc">
-        英式酒馆标准分区镖盘（单倍 / 双倍 / 三倍环 / 外红心 25 / 内红心 50）。
-        用真实手腕倾角稳瞄靶心，按住捏稳飞镖，向前轻挥并在高点松手掷出！
+        3D 英式酒馆真实麻质标准分区镖盘（单倍 / 双倍 / 三倍环 / 外红心 25 / 内红心 50）。
+        用真实手腕倾角稳瞄靶心，按住捏稳金属钢针飞镖，向前轻挥并在高点松手掷出！
       </p>
       <div class="vs-pill-group" id="mode-group">
         <button class="vs-chip active" data-mode="501" type="button">🏆 501 经典减分赛</button>
