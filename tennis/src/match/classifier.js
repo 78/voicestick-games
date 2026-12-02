@@ -47,11 +47,17 @@ function bandedDTW(a, b, band = 5) {
   return prev[m] / (n + m);
 }
 
+const SWING_THRESH_STORAGE_KEY = 'voicestick_tennis_swing_thresh_v1';
+export const DEFAULT_SWING_THRESH_DPS = 380;
+
 export class PersonalStrokeClassifier {
   constructor() {
     this.model = null;
     this.buffer = []; // rolling ~0.65 s buffer of racket-axis samples
     this.maxBuffer = 65;
+
+    // User-adjustable swing trigger threshold (220..600 deg/s, persisted in localStorage)
+    this.triggerThreshDps = this._loadSavedThreshold();
 
     // Swing trigger state machine (fast reversal-aware response ~40ms after peak!)
     this.state = 'idle'; // 'idle' | 'tracking_peak' | 'cooldown'
@@ -70,6 +76,27 @@ export class PersonalStrokeClassifier {
     this.onDiagnostic = null;
     this.subPeakMag = 0;
     this.subPeakGx = 0;
+  }
+
+  _loadSavedThreshold() {
+    try {
+      const raw = Number(localStorage.getItem(SWING_THRESH_STORAGE_KEY));
+      if (Number.isFinite(raw) && raw >= 220 && raw <= 600) return Math.round(raw);
+    } catch {}
+    return DEFAULT_SWING_THRESH_DPS;
+  }
+
+  getTriggerThreshold() {
+    return this.triggerThreshDps;
+  }
+
+  setTriggerThreshold(dps) {
+    const clamped = Math.round(Math.max(220, Math.min(600, Number(dps) || DEFAULT_SWING_THRESH_DPS)));
+    this.triggerThreshDps = clamped;
+    try {
+      localStorage.setItem(SWING_THRESH_STORAGE_KEY, String(clamped));
+    } catch {}
+    return clamped;
   }
 
   async load(url = './assets/realtime_model.json') {
@@ -124,13 +151,14 @@ export class PersonalStrokeClassifier {
       this.prepSide = 'ready';
     }
 
-    const triggerThresh = Math.max(500, (this.model?.swingThresholdDps ?? 440) + 60);
-    const minSwingPeak = triggerThresh + 40;
+    const triggerThresh = this.triggerThreshDps;
+    const minSwingPeak = triggerThresh + 30;
+    const reverseGxMin = Math.round(triggerThresh * 0.65);
 
     if (this.state === 'cooldown') {
       // CRITICAL BIOMECHANICS FIX: If the player reverses from a fast backswing (-Gx)
       // into a real forward swing (+Gx), IMMEDIATELY break cooldown so we NEVER swallow a real swing!
-      const reversedDirection = this.lastSwingGxSign !== 0 && (gx * this.lastSwingGxSign < 0) && Math.abs(gx) >= 340 && mag >= triggerThresh;
+      const reversedDirection = this.lastSwingGxSign !== 0 && (gx * this.lastSwingGxSign < 0) && Math.abs(gx) >= reverseGxMin && mag >= triggerThresh;
       if (reversedDirection) {
         this.state = 'tracking_peak';
         this.peakMag = mag;
@@ -184,9 +212,10 @@ export class PersonalStrokeClassifier {
       const postWaitMs = (this.model?.postWindowSec ?? 0.06) * 1000;
       if (now - this.peakTimeMs >= postWaitMs || (now - this.peakTimeMs >= 45 && mag < this.peakMag * 0.5)) {
         // ARM-LIFT GUARD: Raising/cocking the racket vertically produces high Gy/Gz with weak Gx.
-        // Real forehand (+Gx) and backhand (-Gx) strokes carry strong sweep rotation around Gx.
+        // Scale horizontal sweep floor proportionally with user's chosen triggerThresh.
         const absGx = Math.abs(this.peakGx);
-        const hasSweepComponent = absGx >= 280 && absGx >= this.peakMag * 0.40;
+        const minAbsGx = Math.round(triggerThresh * 0.52);
+        const hasSweepComponent = absGx >= minAbsGx && absGx >= this.peakMag * 0.38;
         const result = (this.peakMag >= minSwingPeak && hasSweepComponent) ? this.classifyWindow() : null;
         if (!result) {
           this.onDiagnostic?.({
@@ -281,8 +310,10 @@ export class PersonalStrokeClassifier {
     }
 
     const meta = STROKE_META[bestLabel] || STROKE_META.FH_CROSS;
-    // Continuous physical power mapped smoothly from real gyro speed (460..1500 deg/s -> 0.28..1.0)
-    const power01 = Math.max(0.28, Math.min(1.0, (this.peakMag - 380) / 1050));
+    // Continuous physical power mapped smoothly from user's chosen threshold up to full-power swing
+    const powerFloor = Math.max(180, this.triggerThreshDps - 60);
+    const powerSpan = Math.max(520, 1430 - powerFloor);
+    const power01 = Math.max(0.28, Math.min(1.0, (this.peakMag - powerFloor) / powerSpan));
     const speedKmh = Math.round(72 + power01 * 76 + (bestLabel === 'SMASH' ? 14 : 0));
 
     return {
