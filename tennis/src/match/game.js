@@ -208,13 +208,17 @@ classifier.onDiagnostic = (diag) => {
 // ==================== CALLOUTS & SCOREBOARD ====================
 
 let calloutTimeout = null;
-function showCallout(main, sub = '', durationMs = 1500) {
+function showCallout(main, sub = '', durationMs = 1500, golden = false) {
   calloutMain.textContent = main;
   calloutSub.textContent = sub;
   calloutSub.hidden = !sub;
+  calloutBanner.classList.toggle('golden', Boolean(golden));
   calloutBanner.hidden = false;
   clearTimeout(calloutTimeout);
-  calloutTimeout = setTimeout(() => { calloutBanner.hidden = true; }, durationMs);
+  calloutTimeout = setTimeout(() => {
+    calloutBanner.hidden = true;
+    calloutBanner.classList.remove('golden');
+  }, durationMs);
 }
 
 function updateScoreboard() {
@@ -415,7 +419,8 @@ function triggerPlayerServeToss() {
 
 function executePlayerStroke(stroke) {
   sfx.ensure();
-  game.lastSwingLogMs = performance.now();
+  const nowStroke = performance.now();
+  game.lastSwingLogMs = nowStroke;
   const dzNow = game.ballPos.z - player.z;
   const dxNow = game.ballPos.x - player.x;
   const baseLog = {
@@ -511,12 +516,14 @@ function executePlayerStroke(stroke) {
     return;
   }
 
-  // Realistic hitting pocket:
+  // Realistic hitting pocket (widened cleanly during Split-Step 1.2s golden window!):
   // - Front limit: -3.1m (-3.3m on net volley) so lifting/coiling while ball is still far away never hits early
   // - Behind-player limit: +0.75m (and hard-reject if ball is already > 1.05m behind you!)
   const minFrontDz = (game.incomingType === 'short_net' || player.z < 8.4) ? -3.3 : -3.1;
   const maxBehindDz = 0.75;
-  const inZone = (dzCur <= 1.05 && dz >= minFrontDz && dz <= maxBehindDz && dx <= 2.9 && game.bouncesOnSide <= 1);
+  const maxCurBehindDz = 1.05;
+  const maxReachDx = 2.9;
+  const inZone = (dzCur <= maxCurBehindDz && dz >= minFrontDz && dz <= maxBehindDz && dx <= maxReachDx && game.bouncesOnSide <= 1);
   if (!inZone) {
     const missReason = game.bouncesOnSide > 1
       ? 'already_bounced_twice'
@@ -875,7 +882,9 @@ function stepMatch(dt) {
     }
   }
 
-  // Player & Opponent athletic court positioning!
+  // Player & Opponent athletic court positioning (auto-positioning; dual-device footwork reserved for future)
+  player.maxSpeed = 7.6;
+
   if (game.lastHitter === 'ai') {
     // Ball coming to YOU: protagonist sprints to baseline, charges net on short balls, or sets under high lobs!
     let tx, tz;
@@ -910,7 +919,6 @@ function stepMatch(dt) {
       actionPrompt.classList.toggle('strike-now', inStrikeWindow);
     } else if (game.incomingType === 'short_net') {
       promptText.textContent = inStrikeWindow ? '⚡ 网前机会球！挥拍截击！' : '⚡ 对手放短球！冲上网前准备截击！';
-      actionPrompt.classList.toggle('strike-now', inStrikeWindow);
     } else if (inStrikeWindow) {
       promptText.textContent = '现在挥拍！';
       actionPrompt.classList.add('strike-now');
@@ -960,11 +968,28 @@ function stepMatch(dt) {
 
 const DIFF_ORDER = ['casual', 'pro', 'ace'];
 const PAUSE_ITEMS = [
-  { id: 'resume', label: '▶ 继续比赛' },
-  { id: 'grip', label: '🎯 重新调握姿 / 换难度' },
-  { id: 'restart', label: '↺ 重新开局' },
-  { id: 'lobby', label: '← 返回游戏大厅' },
+  { id: 'resume', label: '继续比赛' },
+  { id: 'grip', label: '重新调握姿 / 换难度' },
+  { id: 'restart', label: '重新开局' },
+  { id: 'lobby', label: '返回游戏大厅' },
 ];
+
+let airMouseTracker = null;
+let airMouse = null;
+import('../../../shared/game-shell.js')
+  .then(({ AirMouseController, SixAxisTracker }) => {
+    airMouseTracker = new SixAxisTracker();
+    airMouse = new AirMouseController({
+      clickSelector: 'button, a, .diff-card, .swing-sens-btn, .pause-menu-item, .pill-btn, .wizard-primary-btn, .wizard-secondary-btn, .ws-alert-btn',
+    });
+    if (menuMode !== null && game.streamingLive) {
+      airMouse.setEnabled(true);
+      airMouse.focusPrimaryOrCenter();
+    }
+  })
+  .catch(() => {
+    // Optional shared Air-Mouse module not installed yet; waveNav handles Stick menu navigation.
+  });
 
 let menuMode = 'grip'; // 'grip' | 'difficulty' | 'pause' | null
 let pauseFocusIndex = 0;
@@ -1088,6 +1113,10 @@ function openMenu(mode) {
   poseTracker.recenterYaw();
   waveNav.reset();
   renderRemoteMenu();
+  if (game.streamingLive && airMouse) {
+    airMouse.setEnabled(true);
+    airMouse.focusPrimaryOrCenter();
+  }
 }
 
 function closeMenu() {
@@ -1095,6 +1124,7 @@ function closeMenu() {
     bridge.assignDevice(lastKnownDevices[0].id, 'racket');
   }
   menuMode = null;
+  airMouse?.setEnabled(false);
   poseTracker.recenterYaw();
   waveNav.reset();
   renderRemoteMenu();
@@ -1332,8 +1362,8 @@ const bridge = new MotionBridgeClient({
     const live = Boolean(racketId && streamingSet.has(racketId));
     const dev = lastKnownDevices.find((d) => d.id === racketId);
 
-    // Auto-bind sole 6-axis device on entry so the Grip Check protagonist mirrors your hand immediately!
-    if (!racketId && lastKnownDevices.length === 1) {
+    // Auto-bind first available 6-axis device immediately on entry so buttons & Grip Check work without needing a swing first!
+    if (!racketId && lastKnownDevices.length >= 1) {
       bridge.assignDevice(lastKnownDevices[0].id, 'racket');
     }
 
@@ -1373,39 +1403,16 @@ const bridge = new MotionBridgeClient({
       }
     }
 
-    poseTracker.update(sample);
-    // Allow test-swings right on Step 1 Grip Check so user can feel forehand/backhand swing immediately!
-    if (menuMode === 'grip') {
-      const testStroke = classifier.push(sample);
-      if (testStroke) {
-        player.triggerSwing(testStroke.label, testStroke.color);
-        sfx.ensure();
-        sfx.racketHit({ power: 0.45, spin: testStroke.spin });
-      }
-      return;
-    }
-    if (menuMode !== null) {
-      waveNav.pushSample(sample);
-      return;
-    }
-
-    const gMag = Math.hypot(sample.gyro[0], sample.gyro[1], sample.gyro[2]);
-    if (game.phase === 'rally' && game.lastHitter === 'ai') {
-      if (gMag > game.approachMaxGyro) game.approachMaxGyro = gMag;
-      const d = Math.hypot(game.ballPos.x - player.x, game.ballPos.z - player.z);
-      if (d < game.approachMinDist) game.approachMinDist = d;
-    }
-
-    const stroke = classifier.push(sample);
-    if (stroke) {
-      executePlayerStroke(stroke);
-    }
+    handleImuSample(sample, false);
   },
   onButton({ deviceId, button, action }) {
     if (action !== 'down') return;
     if (game.boundDeviceId && deviceId.toUpperCase() !== game.boundDeviceId.toUpperCase()) return;
 
     if (menuMode !== null) {
+      if (button === 'primary' && airMouse?.enabled && airMouse.hoveredEl) {
+        if (airMouse.pushButton({ button, action })) return;
+      }
       waveNav.pushButton(button);
       return;
     }
@@ -1433,6 +1440,54 @@ const bridge = new MotionBridgeClient({
   },
 });
 
+// ==================== UNIFIED 100Hz IMU PIPELINE ====================
+
+function handleImuSample(sample) {
+  const now = performance.now();
+  poseTracker.update(sample);
+
+  if (airMouseTracker && airMouse) {
+    airMouseTracker.update(sample);
+    if (menuMode !== null) {
+      if (!airMouse.enabled) {
+        airMouse.setEnabled(true);
+        airMouse.focusPrimaryOrCenter();
+      }
+      airMouse.pushTracker(airMouseTracker, now);
+    } else if (airMouse.enabled) {
+      airMouse.setEnabled(false);
+    }
+  }
+
+  // Allow test-swings right on Step 1 Grip Check so user can feel forehand/backhand swing immediately!
+  if (menuMode === 'grip') {
+    const testStroke = classifier.push(sample);
+    if (testStroke) {
+      player.triggerSwing(testStroke.label, testStroke.color);
+      sfx.ensure();
+      sfx.racketHit({ power: 0.45, spin: testStroke.spin });
+    }
+    return;
+  }
+
+  if (menuMode !== null) {
+    waveNav.pushSample(sample);
+    return;
+  }
+
+  const gMag = Math.hypot(sample.gyro[0], sample.gyro[1], sample.gyro[2]);
+  if (game.phase === 'rally' && game.lastHitter === 'ai') {
+    if (gMag > game.approachMaxGyro) game.approachMaxGyro = gMag;
+    const d = Math.hypot(game.ballPos.x - player.x, game.ballPos.z - player.z);
+    if (d < game.approachMinDist) game.approachMinDist = d;
+  }
+
+  const stroke = classifier.push(sample);
+  if (stroke) {
+    executePlayerStroke(stroke);
+  }
+}
+
 // ==================== CONTROLS & KEYBOARD FALLBACK ====================
 
 btnGripConfirm?.addEventListener('click', () => {
@@ -1449,14 +1504,45 @@ btnDiffStart?.addEventListener('click', () => {
   startMatchWithDifficulty();
 });
 
+function syncSwingThresholdUI(dps) {
+  const val = classifier.setTriggerThreshold(dps);
+  document.querySelectorAll('[data-sens-val]').forEach((el) => {
+    el.textContent = `${val} °/s`;
+  });
+  document.querySelectorAll('[data-sens-slider]').forEach((slider) => {
+    slider.value = String(val);
+  });
+  document.querySelectorAll('.swing-sens-btn').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.thresh) === val);
+  });
+}
+
+document.querySelectorAll('.swing-sens-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    sfx.ensure();
+    syncSwingThresholdUI(Number(btn.dataset.thresh));
+  });
+});
+
+document.querySelectorAll('[data-sens-slider]').forEach((slider) => {
+  slider.addEventListener('input', () => {
+    syncSwingThresholdUI(Number(slider.value));
+  });
+});
+
+syncSwingThresholdUI(classifier.getTriggerThreshold());
+
+const ICON_VOL_ON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
+const ICON_VOL_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>';
+
 btnMute.addEventListener('click', () => {
   sfx.muted = !sfx.muted;
-  btnMute.textContent = sfx.muted ? '🔇' : '🔊';
+  btnMute.innerHTML = sfx.muted ? ICON_VOL_OFF : ICON_VOL_ON;
 });
 
 btnRecenter.addEventListener('click', () => {
   poseTracker.recenter();
-  showCallout('已回正', '', 700);
+  showCallout('已回正 & 校准握姿', '', 800);
 });
 
 btnMenu?.addEventListener('click', () => {
@@ -1532,7 +1618,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'r' || e.key === 'R') {
     if (game.streamingLive) {
       poseTracker.recenter();
-      showCallout('已回正', '', 700);
+      showCallout('已回正 & 校准握姿', '', 800);
     } else {
       executePlayerStroke(synthStroke('SMASH'));
     }
@@ -1551,20 +1637,18 @@ function animate(now) {
     stepMatch(dt);
   }
 
-  // Update both full-body IK athletes:
-  // - Arm & torso position use 100% Yaw-free gravity Tilt + vertical lift (NEVER flips left/right!)
-  // - Racket uses clamped orientation (exact gravity tilt + bounded yaw) so it never wraps 180° behind back!
   const inGripCheck = menuMode === 'grip';
+  const liveVisualActive = game.streamingLive;
   player.update(
     dt,
-    game.streamingLive ? poseTracker.getClampedOrientation(1.25) : null,
+    liveVisualActive ? poseTracker.getClampedOrientation(1.25) : null,
     inGripCheck ? 0.95 : 0.65,
-    game.streamingLive ? poseTracker.liftOffset : 0,
-    game.streamingLive ? poseTracker.tiltOrientation : null
+    liveVisualActive ? poseTracker.liftOffset : 0,
+    liveVisualActive ? poseTracker.tiltOrientation : null,
+    0
   );
   opponent.update(dt, null);
 
-  // Sync ball & shadow meshes
   stadium.ball.position.copy(game.ballPos);
   stadium.ballShadow.position.set(game.ballPos.x, 0.012, game.ballPos.z);
   const shadowScale = Math.max(0.45, 1.0 - game.ballPos.y * 0.12);

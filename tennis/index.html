@@ -41,10 +41,16 @@
     </div>
 
     <div class="top-right-controls">
-      <button class="pill-btn" id="btn-mute" title="开关音效">🔊</button>
-      <button class="pill-btn" id="btn-recenter" title="回正球拍 (R)">回正</button>
-      <button class="pill-btn" id="btn-menu" title="菜单 / 返回 (侧键 / Esc)">☰ 菜单</button>
-      <button class="pill-btn" id="btn-save-log" title="保存本局诊断日志到本机" hidden>📋 日志 (<span id="log-count">0</span>)</button>
+      <button class="pill-btn icon-only" id="btn-mute" title="开关音效" aria-label="开关音效">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+      </button>
+      <button class="pill-btn" id="btn-recenter" title="回正球拍 & 校准握姿 (R)">回正</button>
+      <button class="pill-btn" id="btn-menu" title="菜单 / 返回 (侧键 / Esc)">菜单</button>
+      <button class="pill-btn" id="btn-save-log" title="保存本局诊断日志到本机" hidden>日志 (<span id="log-count">0</span>)</button>
     </div>
   </header>
 
@@ -68,20 +74,19 @@
         </div>
         <div class="grip-guide-row">
           <span class="grip-num">2</span>
-          <div>可以空挥试一下正反手，准备好后按一下<strong>语音键</strong>进入选难度</div>
+          <div>可以空挥试一下正反手，准备好后继续选择难度</div>
         </div>
       </div>
 
       <div class="wizard-status" id="grip-status">正在连接本机 VoiceStick…</div>
 
-      <button class="wizard-primary-btn focused" id="btn-grip-confirm" type="button">
-        <span>已握好 · 按语音键继续</span>
-        <span class="btn-arrow">→</span>
-      </button>
+      <div class="wizard-voice-prompt" id="btn-grip-confirm" role="button" tabindex="0">
+        <span>按</span>
+        <span class="voice-key-pill">语音键</span>
+        <span>确认并选择难度</span>
+      </div>
 
       <div class="wizard-foot-hint">
-        <span>按<strong>语音键</strong>校准并继续</span>
-        <span>·</span>
         <span>按<strong>侧键</strong>返回游戏大厅</span>
       </div>
     </div>
@@ -91,7 +96,7 @@
   <div class="wizard-overlay diff-stage" id="stage-difficulty" hidden>
     <div class="diff-panel">
       <div class="wizard-kicker">STEP 2 / 2 · 选择对手难度</div>
-      <h1 class="wizard-title">倾斜手腕选择难度</h1>
+      <h1 class="wizard-title">选择对手难度</h1>
 
       <div class="diff-cards" id="diff-cards">
         <button class="diff-card" data-diff="casual" type="button">
@@ -111,18 +116,30 @@
         </button>
       </div>
 
+      <div class="swing-sens-section" data-sens-group>
+        <div class="swing-sens-head">
+          <span class="fw-mode-label">挥拍灵敏度（触发阈值越低，轻挥越容易出拍）</span>
+          <strong class="swing-sens-val" data-sens-val>380 °/s</strong>
+        </div>
+        <div class="swing-sens-row">
+          <div class="swing-sens-presets">
+            <button class="swing-sens-btn" data-thresh="260" type="button">轻挥灵敏 · 260</button>
+            <button class="swing-sens-btn active" data-thresh="380" type="button">标准推荐 · 380</button>
+            <button class="swing-sens-btn" data-thresh="500" type="button">大力真实 · 500</button>
+          </div>
+          <input class="swing-sens-slider" data-sens-slider type="range" min="220" max="600" step="10" value="380" aria-label="挥拍触发阈值" />
+        </div>
+      </div>
+
       <div class="diff-action-bar">
-        <div class="diff-gesture-cue">◀ 向左歪手腕 · 向右歪手腕 ▶ 切换难度（歪一下回正即可）</div>
         <button class="wizard-primary-btn focused" id="btn-diff-start" type="button">
-          <span>按语音键开始比赛</span>
+          <span>开始比赛</span>
           <span class="btn-arrow">▶</span>
         </button>
       </div>
 
       <div class="wizard-foot-hint">
-        <span>按<strong>语音键</strong>立即开打</span>
-        <span>·</span>
-        <span>按<strong>侧键</strong>返回调整握拍</span>
+        <span>按<strong>侧键</strong>返回上一步</span>
       </div>
     </div>
   </div>
@@ -133,6 +150,19 @@
       <div class="wizard-kicker">MATCH PAUSED</div>
       <h1 class="wizard-title">比赛已暂停</h1>
       <div class="wizard-status" id="pause-status">侧键可随时暂停或返回</div>
+
+      <div class="swing-sens-section compact" data-sens-group>
+        <div class="swing-sens-head">
+          <span class="fw-mode-label">挥拍触发阈值</span>
+          <strong class="swing-sens-val" data-sens-val>380 °/s</strong>
+        </div>
+        <div class="swing-sens-presets">
+          <button class="swing-sens-btn" data-thresh="260" type="button">轻挥 260</button>
+          <button class="swing-sens-btn active" data-thresh="380" type="button">标准 380</button>
+          <button class="swing-sens-btn" data-thresh="500" type="button">大力 500</button>
+        </div>
+        <input class="swing-sens-slider" data-sens-slider type="range" min="220" max="600" step="10" value="380" aria-label="挥拍触发阈值" />
+      </div>
 
       <div class="pause-menu-list" id="pause-menu-list"></div>
 
@@ -177,7 +207,7 @@
 
   <!-- Bottom-Left Keyboard Trial Hint (auto-hidden when 6-axis VoiceStick is connected!) -->
   <div class="kb-hint" id="kb-hint" hidden>
-    无设备键盘试玩：空格 发球/正手 · F 反手 · Q 上旋 · E 切削 · R 扣杀 · Esc 菜单
+    无设备键盘试玩：空格 发球/正手 · F 反手 · Q 上旋 · E 切削 · D 直线 · R 扣杀 · Esc 菜单
   </div>
   <a class="dev-corner-link" href="./studio.html" title="开发者动作校准与采集工作室">⚙ Dev</a>
 
