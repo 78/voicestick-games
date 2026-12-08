@@ -182,6 +182,18 @@ export class VoiceStickMotionClient {
     this.sendJSON({ roles, assignments: { [role]: deviceId } });
   }
 
+  /**
+   * Protocol-exact role binding matching VoiceStickApp MotionBindings.apply:
+   * `roles` must only contain 'racket' | 'leftHand' | 'rightHand', and
+   * `assignments` must include an entry for EVERY role in `roles` (or be empty `{}`).
+   */
+  assignRoles(roles, assignments) {
+    this.passive = false;
+    this.desiredRoles = [...roles];
+    this.swingToJoin = false;
+    this.sendJSON({ roles, assignments });
+  }
+
   release() {
     this.passive = true;
     this.sendJSON({ action: 'release' });
