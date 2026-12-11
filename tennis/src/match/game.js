@@ -467,6 +467,9 @@ function executePlayerStroke(stroke) {
 
     player.triggerSwing(isIntentionalBHServe ? 'BH_CROSS' : 'SERVE', apexSweet ? '#ffaa2b' : '#ffca4b');
     sfx.racketHit({ power: 0.9 + servePower * 0.3, spin: 'flat', isSmash: !isIntentionalBHServe });
+    bridge.triggerHaptic(apexSweet
+      ? { intensity: 0.95, durationMs: 12, freqHz: 170, brake: 1 }
+      : { intensity: 0.82, durationMs: 12, freqHz: 170, brake: 1 });
     stadium.spawnImpactBurst(game.ballPos, apexSweet ? 0xff9f2e : 0xffca4b, apexSweet ? 0.2 : 0.14);
     game.hitstopTimer = apexSweet ? 0.045 : 0.03;
 
@@ -650,9 +653,24 @@ function executePlayerStroke(stroke) {
   flightT = Math.max(0.38, flightT / timingBonus);
   const realSpeedKmh = Math.round((stroke.speedKmh + (effectiveSpin === 'smash' ? 28 : 0)) * timingBonus);
 
-  // Trigger fluid protagonist IK swing + audio + impact burst + subtle hitstop!
+  // Trigger fluid protagonist IK swing + audio + tactile impact + burst + subtle hitstop!
   player.triggerSwing(effectiveLabel, effectiveColor);
   sfx.racketHit({ power: stroke.power * timingBonus, spin: effectiveSpin, isSmash: effectiveSpin === 'smash' });
+  if (effectiveSpin === 'smash') {
+    bridge.triggerHaptic({ intensity: 1.0, durationMs: 16, freqHz: 170, brake: 1 });
+  } else if (effectiveStyle === 'volley') {
+    bridge.triggerHaptic({ intensity: 0.72, durationMs: 9, freqHz: 170, brake: 1 });
+  } else {
+    const perfectHit = timingLabel === 'PERFECT!';
+    const hitIntensity = Math.min(1.0, 0.65 + stroke.power * 0.25 + (perfectHit ? 0.08 : 0));
+    const hitDurationMs = Math.round(5 + stroke.power * 5 + (perfectHit ? 2 : 0));
+    bridge.triggerHaptic({
+      intensity: Number(hitIntensity.toFixed(2)),
+      durationMs: hitDurationMs,
+      freqHz: 170,
+      brake: 1,
+    });
+  }
   stadium.spawnImpactBurst(game.ballPos, effectiveColor, effectiveSpin === 'smash' ? 0.28 : 0.12);
   if (timingLabel === 'PERFECT!' || effectiveSpin === 'smash' || effectiveStyle === 'volley') {
     game.hitstopTimer = effectiveSpin === 'smash' ? 0.065 : 0.032;

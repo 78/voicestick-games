@@ -199,6 +199,17 @@ export class VoiceStickMotionClient {
     this.sendJSON({ action: 'release' });
   }
 
+  triggerHaptic({ intensity = 0.8, durationMs = 18, freqHz = 200, brake = 2, role = 'racket' } = {}) {
+    this.sendJSON({
+      action: 'haptic',
+      role,
+      intensity,
+      durationMs,
+      freqHz,
+      brake,
+    });
+  }
+
   disconnect() {
     clearTimeout(this.reconnectTimer);
     this.superseded = true;
