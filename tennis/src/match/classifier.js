@@ -65,7 +65,8 @@ export class PersonalStrokeClassifier {
     this.peakTimeMs = 0;
     this.peakGx = 0;
     this.peakGz = 0;
-    this.lastSwingGxSign = 0;
+    this.lastSwingGx = 0;
+    this.lastSwingGz = 0;
     this.cooldownUntilMs = 0;
 
     // Live pre-swing preparation detector
@@ -152,13 +153,20 @@ export class PersonalStrokeClassifier {
     }
 
     const triggerThresh = this.triggerThreshDps;
-    const minSwingPeak = triggerThresh + 30;
-    const reverseGxMin = Math.round(triggerThresh * 0.65);
+    const minSwingPeak = triggerThresh + 20;
+    const reverseSweepMin = Math.round(triggerThresh * 0.62);
 
     if (this.state === 'cooldown') {
-      // CRITICAL BIOMECHANICS FIX: If the player reverses from a fast backswing (-Gx)
-      // into a real forward swing (+Gx), IMMEDIATELY break cooldown so we NEVER swallow a real swing!
-      const reversedDirection = this.lastSwingGxSign !== 0 && (gx * this.lastSwingGxSign < 0) && Math.abs(gx) >= reverseGxMin && mag >= triggerThresh;
+      // CRITICAL BIOMECHANICS FIX: If the player reverses from a fast backswing
+      // into a real forward swing (works for BOTH gx-dominant and gz-dominant grips/slices!),
+      // IMMEDIATELY break cooldown so we NEVER swallow a real swing!
+      const sweepMag = Math.hypot(gx, gz);
+      const dotSweep = gx * this.lastSwingGx + gz * this.lastSwingGz;
+      const reversedDirection =
+        (this.lastSwingGx !== 0 || this.lastSwingGz !== 0) &&
+        dotSweep < 0 &&
+        sweepMag >= reverseSweepMin &&
+        mag >= triggerThresh;
       if (reversedDirection) {
         this.state = 'tracking_peak';
         this.peakMag = mag;
@@ -168,7 +176,7 @@ export class PersonalStrokeClassifier {
         return null;
       }
       if (mag >= triggerThresh && now < this.cooldownUntilMs) {
-        this.onDiagnostic?.({ event: 'swing_blocked_cooldown', mag: Math.round(mag), gx: Math.round(gx), remainingMs: Math.round(this.cooldownUntilMs - now) });
+        this.onDiagnostic?.({ event: 'swing_blocked_cooldown', mag: Math.round(mag), gx: Math.round(gx), gz: Math.round(gz), remainingMs: Math.round(this.cooldownUntilMs - now) });
       }
       if (now >= this.cooldownUntilMs && mag < 280) {
         this.state = 'idle';
@@ -210,18 +218,21 @@ export class PersonalStrokeClassifier {
       }
       // Fast causal post-peak confirm (matches exported [-200ms, +60ms] causal templates!)
       const postWaitMs = (this.model?.postWindowSec ?? 0.06) * 1000;
-      if (now - this.peakTimeMs >= postWaitMs || (now - this.peakTimeMs >= 45 && mag < this.peakMag * 0.5)) {
-        // ARM-LIFT GUARD: Raising/cocking the racket vertically produces high Gy/Gz with weak Gx.
-        // Scale horizontal sweep floor proportionally with user's chosen triggerThresh.
-        const absGx = Math.abs(this.peakGx);
-        const minAbsGx = Math.round(triggerThresh * 0.52);
-        const hasSweepComponent = absGx >= minAbsGx && absGx >= this.peakMag * 0.38;
+      if (now - this.peakTimeMs >= postWaitMs || (now - this.peakTimeMs >= 40 && mag < this.peakMag * 0.5)) {
+        // ARM-ROLL GUARD (Grip-Rotation & Slice Invariant!):
+        // Sweeping the racket head across the ball lives in the (Gx, Gz) plane (Gx for standard grip,
+        // Gz for BH_SLICE / continental / sideways-rotated grip), whereas pure handle-twist is Gy.
+        // Checking hypot(Gx, Gz) instead of |Gx| alone fixes dropped BH_SLICE & rotated-grip swings!
+        const sweepMag = Math.hypot(this.peakGx, this.peakGz);
+        const minSweep = Math.round(triggerThresh * 0.52);
+        const hasSweepComponent = sweepMag >= minSweep && sweepMag >= this.peakMag * 0.42;
         const result = (this.peakMag >= minSwingPeak && hasSweepComponent) ? this.classifyWindow() : null;
         if (!result) {
           this.onDiagnostic?.({
             event: hasSweepComponent ? 'peak_below_min' : 'lift_only_ignored',
             peakMag: Math.round(this.peakMag),
             peakGx: Math.round(this.peakGx),
+            peakGz: Math.round(this.peakGz),
             minSwingPeak,
           });
           // Do NOT enter cooldown on a rejected/weak arm-lift or backswing peak!
@@ -229,9 +240,10 @@ export class PersonalStrokeClassifier {
           this.peakMag = 0;
           return null;
         }
-        this.lastSwingGxSign = this.peakGx >= 0 ? 1 : -1;
+        this.lastSwingGx = this.peakGx;
+        this.lastSwingGz = this.peakGz;
         this.state = 'cooldown';
-        this.cooldownUntilMs = now + 260;
+        this.cooldownUntilMs = now + 220;
         this.peakMag = 0;
         this.prepSide = 'ready';
         return result;
@@ -281,12 +293,16 @@ export class PersonalStrokeClassifier {
 
     if (this.model && this.model.templates?.length) {
       const band = this.model.dtwBand ?? 5;
-      // Enforce 100%-verified physical FH/BH sign guard so forehand & backhand NEVER cross!
+      // Enforce FH/BH sign guard ONLY when Gx is a strong horizontal sweep component;
+      // for Gz-dominant strokes (like BH_SLICE or rotated grips), let 6-axis DTW across all templates decide!
+      const enforceSignGuard = Math.abs(this.peakGx) >= this.peakMag * 0.35;
       const isForehandSign = this.peakGx >= 0;
       const scored = [];
       for (const tpl of this.model.templates) {
-        const tplFH = !tpl.label.startsWith('BH_');
-        if (tplFH !== isForehandSign) continue;
+        if (enforceSignGuard) {
+          const tplFH = !tpl.label.startsWith('BH_');
+          if (tplFH !== isForehandSign) continue;
+        }
         const d = bandedDTW(seq, tpl.seq, band);
         scored.push({ label: tpl.label, d });
       }

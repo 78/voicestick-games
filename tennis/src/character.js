@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { solveTwoBoneIK, buildRacketQuaternion } from './ik.js';
 
 const XBOT_URL = './assets/Xbot.glb';
@@ -53,46 +54,59 @@ export function buildDetailedRacket({ ghost = false, accentColor = 0x2563eb } = 
   grip.castShadow = !ghost;
   root.add(grip);
 
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.019, 0.018, 12), accentMat);
-  cap.position.y = -0.05;
-  root.add(cap);
-
-  // Throat V-arms
+  // Throat V-arms + Oval head merged into 1 single draw call!
+  const frameParts = [];
   for (const s of [-1, 1]) {
-    const throat = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.0095, 0.16, 8), frameMat);
-    throat.position.set(s * 0.044, 0.25, 0);
-    throat.rotation.z = -s * 0.41;
-    throat.castShadow = !ghost;
-    root.add(throat);
+    const tg = new THREE.CylinderGeometry(0.008, 0.0095, 0.16, 8);
+    tg.rotateZ(-s * 0.41);
+    tg.translate(s * 0.044, 0.25, 0);
+    frameParts.push(tg);
+  }
+  const headGeo = new THREE.TorusGeometry(0.145, 0.012, 10, 28);
+  headGeo.scale(1.0, 1.24, 0.85);
+  headGeo.translate(0, 0.47, 0);
+  frameParts.push(headGeo);
+  const mergedFrame = mergeGeometries(frameParts, false);
+  frameParts.forEach((g) => g.dispose());
+  if (mergedFrame) {
+    const headMesh = new THREE.Mesh(mergedFrame, frameMat);
+    headMesh.castShadow = !ghost;
+    root.add(headMesh);
   }
 
-  // Oval head centered at y=0.47
-  const head = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.012, 12, 36), frameMat);
-  head.position.y = 0.47;
-  head.scale.set(1.0, 1.24, 0.85);
-  head.castShadow = !ghost;
-  root.add(head);
+  const capGeo = new THREE.CylinderGeometry(0.02, 0.019, 0.018, 10);
+  capGeo.translate(0, -0.05, 0);
+  const rimGeo = new THREE.TorusGeometry(0.147, 0.0065, 6, 22, Math.PI);
+  rimGeo.scale(1.0, 1.24, 0.92);
+  rimGeo.translate(0, 0.47, 0);
+  const mergedAccent = mergeGeometries([capGeo, rimGeo], false);
+  capGeo.dispose();
+  rimGeo.dispose();
+  if (mergedAccent) {
+    root.add(new THREE.Mesh(mergedAccent, accentMat));
+  }
 
-  const rimAccent = new THREE.Mesh(new THREE.TorusGeometry(0.147, 0.0065, 8, 28, Math.PI), accentMat);
-  rimAccent.position.y = 0.47;
-  rimAccent.scale.set(1.0, 1.24, 0.92);
-  root.add(rimAccent);
-
-  // String bed
+  // String bed — merged into 1 single draw call instead of 20 separate meshes!
+  const stringParts = [];
   for (let i = -4; i <= 4; i++) {
     const x = i * 0.027;
     const h = Math.sqrt(Math.max(0.001, 0.138 * 0.138 - x * x)) * 2.4;
-    const vStr = new THREE.Mesh(new THREE.BoxGeometry(0.0028, h, 0.0028), stringMat);
-    vStr.position.set(x, 0.47, 0);
-    root.add(vStr);
+    const g = new THREE.BoxGeometry(0.0028, h, 0.0028);
+    g.translate(x, 0.47, 0);
+    stringParts.push(g);
   }
   for (let j = -5; j <= 5; j++) {
     const yOff = j * 0.028;
     const ny = yOff / 1.24;
     const w = Math.sqrt(Math.max(0.001, 0.138 * 0.138 - ny * ny)) * 1.95;
-    const hStr = new THREE.Mesh(new THREE.BoxGeometry(w, 0.0028, 0.0028), stringMat);
-    hStr.position.set(0, 0.47 + yOff, 0);
-    root.add(hStr);
+    const g = new THREE.BoxGeometry(w, 0.0028, 0.0028);
+    g.translate(0, 0.47 + yOff, 0);
+    stringParts.push(g);
+  }
+  const mergedStrings = mergeGeometries(stringParts, false);
+  stringParts.forEach((g) => g.dispose());
+  if (mergedStrings) {
+    root.add(new THREE.Mesh(mergedStrings, stringMat));
   }
 
   // Front (emerald) & Back (coral) string dampeners so racket face angle is crystal clear
@@ -270,6 +284,23 @@ export class TennisAvatar {
         rShin: wPos('mixamorigRightLeg').distanceTo(wPos('mixamorigRightFoot')),
       };
 
+      this.restQuatPairs = Object.entries(this.restQuats).map(([n, q]) => [this.bones[n], q]);
+      this._yAxis = new THREE.Vector3(0, 1, 0);
+      this._tmpQ1 = new THREE.Quaternion();
+      this._tmpQ2 = new THREE.Quaternion();
+      this._tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+      this._rootQuat = new THREE.Quaternion();
+      this._vLFoot = new THREE.Vector3();
+      this._vRFoot = new THREE.Vector3();
+      this._vLKnee = new THREE.Vector3();
+      this._vRKnee = new THREE.Vector3();
+      this._vRHand = new THREE.Vector3();
+      this._vRElbow = new THREE.Vector3();
+      this._vLHand = new THREE.Vector3();
+      this._vLElbow = new THREE.Vector3();
+      this._vHandW = new THREE.Vector3();
+      this._vRacketDir = new THREE.Vector3();
+      this._vRacketNorm = new THREE.Vector3();
       this.ready = true;
       if (this.latestPose) this.applyPose(this.latestPose);
     } catch (err) {
@@ -278,8 +309,11 @@ export class TennisAvatar {
   }
 
   resetToBindPose() {
-    for (const [name, q] of Object.entries(this.restQuats)) {
-      this.bones[name].quaternion.copy(q);
+    const pairs = this.restQuatPairs;
+    if (pairs) {
+      for (let i = 0; i < pairs.length; i++) {
+        pairs[i][0].quaternion.copy(pairs[i][1]);
+      }
     }
     if (this.bones.mixamorigHips && this.baseHipsLocalPos) {
       this.bones.mixamorigHips.position.copy(this.baseHipsLocalPos);
@@ -287,15 +321,7 @@ export class TennisAvatar {
   }
 
   /**
-   * Apply biomechanical world-space IK pose:
-   *  pelvis: [x, y, z] relative to avatar root (y = height of hips ~0.82..1.05m)
-   *  torsoYaw: radians (+turn left, -turn right)
-   *  torsoLean: radians (+lean forward toward net -Z)
-   *  lFoot / rFoot: [x, y, z] exact foot positions in avatar local space (y=0 = court floor)
-   *  rHand: [x, y, z] exact right-hand racket grip position in avatar local space
-   *  racketDir: [x, y, z] racket tip direction (from handle to head)
-   *  racketNormal: [x, y, z] front string face normal (green dampener)
-   *  lHand: [x, y, z] left balance hand position
+   * Apply biomechanical world-space IK pose (zero per-frame allocations!)
    */
   applyPose(p) {
     this.latestPose = p;
@@ -309,10 +335,10 @@ export class TennisAvatar {
     const spine2 = this.bones.mixamorigSpine2;
     const head = this.bones.mixamorigHead;
 
-    // 1. Place pelvis at exact world-scale offset (note Mixamo armature has 0.01 cm scale)
-    const [px, py, pz] = p.pelvis;
+    const px = p.pelvis[0];
+    const py = p.pelvis[1];
+    const pz = p.pelvis[2];
     const dropY = py - this.baseHipsWorldY;
-    // Because modelHolder is rotated 180 deg around Y, local +X is -worldX and local +Z is -worldZ
     const armScale = hips.parent ? Math.abs(hips.parent.scale.x) || 0.01 : 0.01;
     hips.position.set(
       this.baseHipsLocalPos.x - px / armScale,
@@ -320,49 +346,52 @@ export class TennisAvatar {
       this.baseHipsLocalPos.z - pz / armScale
     );
 
-    // 2. Smoothly distribute torso yaw & athletic forward lean across hips + spine chain
     const yaw = p.torsoYaw || 0;
     const lean = p.torsoLean || 0.14;
-    const qHipsYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw * 0.35);
-    hips.quaternion.premultiply(qHipsYaw);
+    this._tmpQ1.setFromAxisAngle(this._yAxis, yaw * 0.35);
+    hips.quaternion.premultiply(this._tmpQ1);
 
-    const qSpineTurn = new THREE.Quaternion().setFromEuler(new THREE.Euler(lean * 0.45, yaw * 0.3, 0, 'YXZ'));
-    const qChestTurn = new THREE.Quaternion().setFromEuler(new THREE.Euler(lean * 0.55, yaw * 0.35, 0, 'YXZ'));
-    if (spine) spine.quaternion.multiply(qSpineTurn);
-    if (spine1) spine1.quaternion.multiply(qChestTurn);
-    if (spine2) spine2.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw * 0.12, 0)));
-
-    // Keep head looking steadily toward the net (-Z) regardless of shoulder coil!
+    if (spine) {
+      this._tmpEuler.set(lean * 0.45, yaw * 0.3, 0, 'YXZ');
+      this._tmpQ1.setFromEuler(this._tmpEuler);
+      spine.quaternion.multiply(this._tmpQ1);
+    }
+    if (spine1) {
+      this._tmpEuler.set(lean * 0.55, yaw * 0.35, 0, 'YXZ');
+      this._tmpQ1.setFromEuler(this._tmpEuler);
+      spine1.quaternion.multiply(this._tmpQ1);
+    }
+    if (spine2) {
+      this._tmpEuler.set(0, yaw * 0.12, 0, 'YXZ');
+      this._tmpQ1.setFromEuler(this._tmpEuler);
+      spine2.quaternion.multiply(this._tmpQ1);
+    }
     if (head) {
-      head.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-lean * 0.55, -yaw * 0.72, 0, 'YXZ')));
+      this._tmpEuler.set(-lean * 0.55, -yaw * 0.72, 0, 'YXZ');
+      this._tmpQ1.setFromEuler(this._tmpEuler);
+      head.quaternion.multiply(this._tmpQ1);
     }
 
-    // Update shadow ring to track pelvis horizontal projection
     this.shadowRing.position.set(px, 0.012, pz);
-
     this.root.updateMatrixWorld(true);
 
-    // Helper: convert avatar-local position/direction to world space
-    const toWorldPos = (arr) => new THREE.Vector3(arr[0], arr[1], arr[2]).applyMatrix4(this.root.matrixWorld);
-    const rootQuat = new THREE.Quaternion();
-    this.root.getWorldQuaternion(rootQuat);
-    const toWorldDir = (arr) => new THREE.Vector3(arr[0], arr[1], arr[2]).applyQuaternion(rootQuat).normalize();
-
-    // 3. Solve Left & Right Leg 2-Bone IK (feet firmly planted, knees ALWAYS bend forward & slightly outward!)
+    const mw = this.root.matrixWorld;
+    this.root.getWorldQuaternion(this._rootQuat);
+    const rq = this._rootQuat;
     const footLiftY = this.baseFootWorldY;
-    const lFootTarget = toWorldPos([p.lFoot[0], p.lFoot[1] + footLiftY, p.lFoot[2]]);
-    const rFootTarget = toWorldPos([p.rFoot[0], p.rFoot[1] + footLiftY, p.rFoot[2]]);
+    const sinYaw = Math.sin(yaw) * 0.25;
 
-    // Knee pole vectors point forward (-Z) and slightly outward (NEVER inward!)
-    const lKneePole = toWorldDir([-0.28 + Math.sin(yaw) * 0.25, 0.08, -1.0]);
-    const rKneePole = toWorldDir([0.28 + Math.sin(yaw) * 0.25, 0.08, -1.0]);
+    this._vLFoot.set(p.lFoot[0], p.lFoot[1] + footLiftY, p.lFoot[2]).applyMatrix4(mw);
+    this._vRFoot.set(p.rFoot[0], p.rFoot[1] + footLiftY, p.rFoot[2]).applyMatrix4(mw);
+    this._vLKnee.set(-0.28 + sinYaw, 0.08, -1.0).applyQuaternion(rq).normalize();
+    this._vRKnee.set(0.28 + sinYaw, 0.08, -1.0).applyQuaternion(rq).normalize();
 
     solveTwoBoneIK(
       this.bones.mixamorigLeftUpLeg,
       this.bones.mixamorigLeftLeg,
       this.bones.mixamorigLeftFoot,
-      lFootTarget,
-      lKneePole,
+      this._vLFoot,
+      this._vLKnee,
       this.lengths.lThigh,
       this.lengths.lShin
     );
@@ -370,48 +399,45 @@ export class TennisAvatar {
       this.bones.mixamorigRightUpLeg,
       this.bones.mixamorigRightLeg,
       this.bones.mixamorigRightFoot,
-      rFootTarget,
-      rKneePole,
+      this._vRFoot,
+      this._vRKnee,
       this.lengths.rThigh,
       this.lengths.rShin
     );
 
-    // 4. Solve Right Arm (Racket Arm) 2-Bone IK
-    const rHandTarget = toWorldPos(p.rHand);
-    const rElbowPole = toWorldDir(p.rElbowPole || [0.65, -0.55, 0.45]);
+    const rEP = p.rElbowPole;
+    this._vRHand.set(p.rHand[0], p.rHand[1], p.rHand[2]).applyMatrix4(mw);
+    this._vRElbow.set(rEP ? rEP[0] : 0.65, rEP ? rEP[1] : -0.55, rEP ? rEP[2] : 0.45).applyQuaternion(rq).normalize();
     solveTwoBoneIK(
       this.bones.mixamorigRightArm,
       this.bones.mixamorigRightForeArm,
       this.bones.mixamorigRightHand,
-      rHandTarget,
-      rElbowPole,
+      this._vRHand,
+      this._vRElbow,
       this.lengths.rUpperArm,
       this.lengths.rForeArm
     );
 
-    // 5. Solve Left Balance Arm 2-Bone IK
-    const lHandTarget = toWorldPos(p.lHand);
-    const lElbowPole = toWorldDir(p.lElbowPole || [-0.65, -0.55, 0.4]);
+    const lEP = p.lElbowPole;
+    this._vLHand.set(p.lHand[0], p.lHand[1], p.lHand[2]).applyMatrix4(mw);
+    this._vLElbow.set(lEP ? lEP[0] : -0.65, lEP ? lEP[1] : -0.55, lEP ? lEP[2] : 0.4).applyQuaternion(rq).normalize();
     solveTwoBoneIK(
       this.bones.mixamorigLeftArm,
       this.bones.mixamorigLeftForeArm,
       this.bones.mixamorigLeftHand,
-      lHandTarget,
-      lElbowPole,
+      this._vLHand,
+      this._vLElbow,
       this.lengths.lUpperArm,
       this.lengths.lForeArm
     );
 
-    // 6. Snap Tennis Racket directly into Right Hand palm with exact world-space tip & string-face orientation!
     this.bones.mixamorigRightHand.updateWorldMatrix(true, false);
-    const actualHandWorld = new THREE.Vector3().setFromMatrixPosition(this.bones.mixamorigRightHand.matrixWorld);
-    const actualHandLocal = this.root.worldToLocal(actualHandWorld.clone());
-    this.racket.position.copy(actualHandLocal);
-    buildRacketQuaternion(
-      new THREE.Vector3(...p.racketDir),
-      new THREE.Vector3(...p.racketNormal),
-      this.racket.quaternion
-    );
+    this._vHandW.setFromMatrixPosition(this.bones.mixamorigRightHand.matrixWorld);
+    this.root.worldToLocal(this._vHandW);
+    this.racket.position.copy(this._vHandW);
+    this._vRacketDir.set(p.racketDir[0], p.racketDir[1], p.racketDir[2]);
+    this._vRacketNorm.set(p.racketNormal[0], p.racketNormal[1], p.racketNormal[2]);
+    buildRacketQuaternion(this._vRacketDir, this._vRacketNorm, this.racket.quaternion);
   }
 
   /**

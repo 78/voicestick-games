@@ -122,7 +122,13 @@ export class RacketPoseTracker {
     let elapsed = null;
     if (this.prevTimeMs !== null) {
       elapsed = (sample.deviceMs - this.prevTimeMs) >>> 0;
-      if (elapsed === 0 || elapsed >= 0x80000000) return this.orientation;
+      if (elapsed === 0) return this.orientation;
+      if (elapsed >= 0x80000000) {
+        // Device swap or counter reset: resync clock cleanly instead of freezing forever!
+        this.prevTimeMs = sample.deviceMs;
+        this.quietTime = 0;
+        return this.orientation;
+      }
     }
     this.prevTimeMs = sample.deviceMs;
 
@@ -218,9 +224,19 @@ export class QuickSwingDetector {
 }
 
 // WebSocket Bridge Client connecting to VoiceStickApp (ws://127.0.0.1:47892)
+// Protocol-exact roles in VoiceStickApp MotionRole enum: 'racket' | 'leftHand' | 'rightHand'.
+// Note: VoiceStickApp MotionBindings.roles is immutable per WebSocket connection, so switching
+// between 1-stick (['racket']) and 2-stick (['leftHand', 'rightHand']) cleanly reconnects.
+const VALID_MOTION_ROLES = new Set(['racket', 'leftHand', 'rightHand']);
+
+function sameRoleList(a, b) {
+  return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
 export class MotionBridgeClient {
-  constructor({ wsUrl, onStatus, onRoster, onSample, onIdentify, onButton }) {
+  constructor({ wsUrl, autoRequestOnWelcome = true, onStatus, onRoster, onSample, onIdentify, onButton }) {
     this.wsUrl = wsUrl;
+    this.autoRequestOnWelcome = autoRequestOnWelcome;
     this.onStatus = onStatus;
     this.onRoster = onRoster;
     this.onSample = onSample;
@@ -233,6 +249,9 @@ export class MotionBridgeClient {
     this.authDenied = false;
     this.reconnectTimer = null;
     this.desiredRoles = ['racket'];
+    this.lockedRoles = null;
+    this.pendingAssignments = null;
+    this._roleSwitchInFlight = false;
   }
 
   connect() {
@@ -242,18 +261,24 @@ export class MotionBridgeClient {
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
-    this.onStatus?.('connecting', '正在连接 VoiceStick…');
+    if (!this._roleSwitchInFlight) {
+      this.onStatus?.('connecting', '正在连接 VoiceStick…');
+    }
     try {
       const ws = new WebSocket(this.wsUrl);
       ws.binaryType = 'arraybuffer';
       this.ws = ws;
 
       ws.addEventListener('open', () => {
+        if (this.ws !== ws) return;
         this.connected = true;
-        this.onStatus?.('handshaking', '等待授权确认…');
+        if (!this._roleSwitchInFlight) {
+          this.onStatus?.('handshaking', '等待授权确认…');
+        }
       });
 
       ws.addEventListener('message', (ev) => {
+        if (this.ws !== ws) return;
         if (ev.data instanceof ArrayBuffer) {
           const sample = decodeMotionWireSample(ev.data);
           if (sample) this.onSample?.(sample);
@@ -263,19 +288,36 @@ export class MotionBridgeClient {
           const msg = JSON.parse(ev.data);
           if (msg.type === 'auth_required') {
             this.authorized = false;
+            this._roleSwitchInFlight = false;
             this.onStatus?.('auth_required', '请在电脑弹出的 VoiceStick 窗口中点击允许');
           } else if (msg.type === 'auth_denied') {
             this.authDenied = true;
             this.authorized = false;
+            this._roleSwitchInFlight = false;
             this.onStatus?.('auth_denied', '已拒绝此网站访问 VoiceStick');
           } else if (msg.type === 'welcome') {
             this.authorized = true;
+            this.lockedRoles = null;
+            this._roleSwitchInFlight = false;
             this.onStatus?.('connected', '已连接 VoiceStick');
-            this.requestSwingToJoin(this.desiredRoles);
+            if (
+              this.pendingAssignments &&
+              this.desiredRoles.length > 0 &&
+              this.desiredRoles.every((r) => Boolean(this.pendingAssignments[r]))
+            ) {
+              const roles = [...this.desiredRoles];
+              const assignments = { ...this.pendingAssignments };
+              this.pendingAssignments = null;
+              this.lockedRoles = roles;
+              this.sendJSON({ roles, assignments });
+            } else if (this.autoRequestOnWelcome) {
+              this.requestSwingToJoin(this.desiredRoles);
+            }
           } else if (msg.type === 'superseded') {
             this.superseded = true;
             this.connected = false;
             this.authorized = false;
+            this._roleSwitchInFlight = false;
             this.onStatus?.('superseded', '已在另一个标签页接管');
           } else if (msg.type === 'roster' && msg.roster) {
             this.onRoster?.(msg.roster);
@@ -290,18 +332,23 @@ export class MotionBridgeClient {
       });
 
       ws.addEventListener('close', () => {
+        if (this.ws !== ws) return;
         this.ws = null;
         this.connected = false;
         this.authorized = false;
+        this.lockedRoles = null;
+        if (this._roleSwitchInFlight) return;
         if (this.superseded || this.authDenied) return;
         this.onStatus?.('disconnected', '与本机 VoiceStick 断开，重连中…');
         this.scheduleReconnect();
       });
 
       ws.addEventListener('error', () => {
+        if (this.ws !== ws) return;
         this.connected = false;
       });
     } catch {
+      this._roleSwitchInFlight = false;
       this.scheduleReconnect();
     }
   }
@@ -317,13 +364,65 @@ export class MotionBridgeClient {
     }
   }
 
+  switchRoles(roles, assignments = null) {
+    const cleanRoles = roles.filter((r) => VALID_MOTION_ROLES.has(r));
+    if (!cleanRoles.length) return;
+    this.desiredRoles = cleanRoles;
+    this.pendingAssignments = assignments ? { ...assignments } : null;
+    this._roleSwitchInFlight = true;
+    this.lockedRoles = null;
+    clearTimeout(this.reconnectTimer);
+
+    const oldWs = this.ws;
+    this.ws = null;
+    this.connected = false;
+    this.authorized = false;
+    if (oldWs) {
+      try {
+        oldWs.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.reconnectTimer = setTimeout(() => this.connect(), 30);
+  }
+
   requestSwingToJoin(roles = ['racket']) {
-    this.desiredRoles = roles;
-    this.sendJSON({ roles, swingToJoin: true });
+    const cleanRoles = roles.filter((r) => VALID_MOTION_ROLES.has(r));
+    if (!cleanRoles.length) return;
+    if (this.lockedRoles && !sameRoleList(this.lockedRoles, cleanRoles)) {
+      this.switchRoles(cleanRoles, null);
+      return;
+    }
+    this.desiredRoles = cleanRoles;
+    this.lockedRoles = [...cleanRoles];
+    this.sendJSON({ roles: cleanRoles, swingToJoin: true });
   }
 
   assignDevice(deviceId, role = 'racket') {
-    this.sendJSON({ roles: [role], assignments: { [role]: deviceId } });
+    this.assignDevices({ [role]: deviceId });
+  }
+
+  assignDevices(assignmentsMap) {
+    const roles = Object.keys(assignmentsMap).filter(
+      (k) => VALID_MOTION_ROLES.has(k) && Boolean(assignmentsMap[k])
+    );
+    if (!roles.length) return;
+    const clean = {};
+    for (const r of roles) clean[r] = assignmentsMap[r];
+
+    if (this._roleSwitchInFlight) {
+      this.desiredRoles = roles;
+      this.pendingAssignments = clean;
+      return;
+    }
+    if (this.lockedRoles && !sameRoleList(this.lockedRoles, roles)) {
+      this.switchRoles(roles, clean);
+      return;
+    }
+    this.desiredRoles = roles;
+    this.lockedRoles = [...roles];
+    this.sendJSON({ roles, assignments: clean });
   }
 
   releaseDevices() {
