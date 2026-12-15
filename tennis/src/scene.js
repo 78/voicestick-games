@@ -19,11 +19,14 @@ export class TrainingStudioScene {
     this.camera.position.copy(this.cameraGoalPos);
     this.camera.lookAt(this.cameraTarget);
 
+    const tvMode = Boolean(typeof window !== 'undefined' && window.__VS_TV_MODE__);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(
+      tvMode ? (window.__VS_TV_PIXEL_RATIO__ || 1.5) : Math.min(window.devicePixelRatio || 1, 2)
+    );
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = tvMode ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     container.appendChild(this.renderer.domElement);
@@ -69,7 +72,8 @@ export class TrainingStudioScene {
     const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
     sun.position.set(8, 12, 7);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    const shadowRes = (typeof window !== 'undefined' && window.__VS_TV_MODE__) ? 512 : 2048;
+    sun.shadow.mapSize.set(shadowRes, shadowRes);
     sun.shadow.camera.near = 1;
     sun.shadow.camera.far = 35;
     sun.shadow.camera.left = -8;

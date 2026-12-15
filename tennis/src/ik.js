@@ -11,6 +11,14 @@ const _worldQ = new THREE.Quaternion();
 const _parentWorldQ = new THREE.Quaternion();
 const _deltaQ = new THREE.Quaternion();
 const _mat = new THREE.Matrix4();
+const _rootPos = new THREE.Vector3();
+const _toTarget = new THREE.Vector3();
+const _midPos = new THREE.Vector3();
+const _actualMid = new THREE.Vector3();
+const _lowerDir = new THREE.Vector3();
+const _rkX = new THREE.Vector3();
+const _rkY = new THREE.Vector3();
+const _rkZ = new THREE.Vector3();
 
 /**
  * Aligns a bone so that the vector from `bone` to `childBone` points along `desiredWorldDir`.
@@ -49,9 +57,9 @@ export function aimBoneToWorldDirection(bone, childBone, desiredWorldDir) {
  */
 export function solveTwoBoneIK(upperBone, midBone, endBone, targetWorldPos, poleWorldDir, L1, L2) {
   upperBone.updateWorldMatrix(true, false);
-  const rootPos = new THREE.Vector3().setFromMatrixPosition(upperBone.matrixWorld);
+  const rootPos = _rootPos.setFromMatrixPosition(upperBone.matrixWorld);
 
-  const toTarget = new THREE.Vector3().subVectors(targetWorldPos, rootPos);
+  const toTarget = _toTarget.subVectors(targetWorldPos, rootPos);
   const rawDist = toTarget.length();
   const minDist = Math.abs(L1 - L2) + 0.02;
   const maxDist = (L1 + L2) * 0.992;
@@ -75,16 +83,16 @@ export function solveTwoBoneIK(upperBone, midBone, endBone, targetWorldPos, pole
   _bend.normalize();
 
   // Exact world position of knee / elbow
-  const midPos = rootPos
-    .clone()
+  const midPos = _midPos
+    .copy(rootPos)
     .addScaledVector(_dir, L1 * cosA)
     .addScaledVector(_bend, L1 * sinA);
 
   const upperDir = _v3.subVectors(midPos, rootPos).normalize();
   aimBoneToWorldDirection(upperBone, midBone, upperDir);
 
-  const actualMidPos = new THREE.Vector3().setFromMatrixPosition(midBone.matrixWorld);
-  const lowerDir = new THREE.Vector3().subVectors(targetWorldPos, actualMidPos).normalize();
+  const actualMidPos = _actualMid.setFromMatrixPosition(midBone.matrixWorld);
+  const lowerDir = _lowerDir.subVectors(targetWorldPos, actualMidPos).normalize();
   aimBoneToWorldDirection(midBone, endBone, lowerDir);
 }
 
@@ -94,8 +102,8 @@ export function solveTwoBoneIK(upperBone, midBone, endBone, targetWorldPos, pole
  *   +Z = front string face normal (`faceNormal`, green dampener side)
  */
 export function buildRacketQuaternion(racketDir, faceNormal, out = new THREE.Quaternion()) {
-  const y = new THREE.Vector3().copy(racketDir).normalize();
-  const z = new THREE.Vector3().copy(faceNormal);
+  const y = _rkY.copy(racketDir).normalize();
+  const z = _rkZ.copy(faceNormal);
   // Orthogonalize Z against Y
   z.addScaledVector(y, -z.dot(y));
   if (z.lengthSq() < 1e-5) {
@@ -105,7 +113,7 @@ export function buildRacketQuaternion(racketDir, faceNormal, out = new THREE.Qua
     if (z.lengthSq() < 1e-5) z.set(1, 0, 0);
   }
   z.normalize();
-  const x = new THREE.Vector3().crossVectors(y, z).normalize();
+  const x = _rkX.crossVectors(y, z).normalize();
   _mat.makeBasis(x, y, z);
   return out.setFromRotationMatrix(_mat);
 }

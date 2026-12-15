@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Regulation court dimensions (meters):
 // Singles width = 8.23m (-4.115..+4.115), Doubles width = 10.97m (-5.485..+5.485)
@@ -17,28 +18,45 @@ export class CoastalStadiumScene {
     this.container = container;
     this.scene = new THREE.Scene();
 
-    // Golden-hour coastal sky
-    this.scene.background = new THREE.Color(0x9bd2f5);
-    this.scene.fog = new THREE.FogExp2(0xd8e8f2, 0.011);
+    // Golden-hour coastal sky & warm atmospheric haze
+    this.scene.background = new THREE.Color(0x9ac8eb);
+    this.scene.fog = new THREE.FogExp2(0xe6d8c3, 0.0085);
 
-    this.camera = new THREE.PerspectiveCamera(
-      40,
-      Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
-      0.1,
-      180
-    );
-    this.camPos = new THREE.Vector3(0, 5.4, 18.8);
+    this.splitScreen = false;
+    this._tvMode = Boolean(typeof window !== 'undefined' && window.__VS_TV_MODE__);
+    this._frameCounter = 0;
+    this._crowdDummy = new THREE.Object3D();
+    const initW = Math.max(1, container.clientWidth);
+    const initH = Math.max(1, container.clientHeight);
+    this._viewportW = initW;
+    this._viewportH = initH;
+
+    this.camera = new THREE.PerspectiveCamera(40, initW / initH, 0.1, 180);
+    this.camPos = new THREE.Vector3(0, 5.4, 17.2);
     this.camGoalPos = this.camPos.clone();
     this.camTarget = new THREE.Vector3(0, 1.15, -1.5);
     this.camGoalTarget = this.camTarget.clone();
+
+    // Second independent broadcast camera for Player 2 (Right split-screen, looking from -Z toward +Z!)
+    this.camera2 = new THREE.PerspectiveCamera(46, (initW * 0.5) / initH, 0.1, 180);
+    this.camPos2 = new THREE.Vector3(0, 5.4, -17.2);
+    this.camGoalPos2 = this.camPos2.clone();
+    this.camTarget2 = new THREE.Vector3(0, 1.15, 1.5);
+    this.camGoalTarget2 = this.camTarget2.clone();
     this.shakeAmount = 0;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(container.clientWidth, container.clientHeight);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.debug.checkShaderErrors = !this._tvMode;
+    this.renderer.setPixelRatio(
+      this._tvMode ? (window.__VS_TV_PIXEL_RATIO__ || 1.5) : Math.min(window.devicePixelRatio || 1, 2)
+    );
+    this.renderer.setSize(initW, initH);
+    this.renderer.shadowMap.enabled = !this._tvMode;
+    this.renderer.shadowMap.type = this._tvMode ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+    // Update shadow map explicitly once per frame (never twice in 2P split screen!)
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = !this._tvMode;
+    this.renderer.toneMapping = this._tvMode ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     container.appendChild(this.renderer.domElement);
 
@@ -58,23 +76,48 @@ export class CoastalStadiumScene {
     this.handleResize = () => {
       const w = Math.max(1, this.container.clientWidth);
       const h = Math.max(1, this.container.clientHeight);
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
+      this._viewportW = w;
+      this._viewportH = h;
+      if (this.splitScreen) {
+        const halfW = Math.max(1, Math.floor(w / 2));
+        this.camera.fov = 46;
+        this.camera.aspect = halfW / h;
+        this.camera.updateProjectionMatrix();
+        this.camera2.fov = 46;
+        this.camera2.aspect = Math.max(1, w - halfW) / h;
+        this.camera2.updateProjectionMatrix();
+      } else {
+        this.camera.fov = 40;
+        this.camera.aspect = w / h;
+        this.camera.updateProjectionMatrix();
+      }
       this.renderer.setSize(w, h);
     };
     window.addEventListener('resize', this.handleResize);
   }
 
+  setSplitScreen(enabled) {
+    const next = Boolean(enabled);
+    if (this.splitScreen === next) return;
+    this.splitScreen = next;
+    if (!next) {
+      this.renderer.setScissorTest(false);
+    }
+    this.handleResize();
+  }
+
   buildSkyAndLights() {
-    // Stylized golden-hour sky dome shader
+    // Stylized coastal golden-hour sky dome shader (mediump, zero pow(), layered clouds + ocean horizon)
     const skyGeo = new THREE.SphereGeometry(120, 32, 18);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color(0x2e7dd1) },
-        horizonColor: { value: new THREE.Color(0xffdfa8) },
-        sunDir: { value: new THREE.Vector3(-0.55, 0.36, -0.75).normalize() },
+        topColor: { value: new THREE.Color(0x1e60b5) },
+        midColor: { value: new THREE.Color(0x5fa7de) },
+        horizonColor: { value: new THREE.Color(0xffd7a0) },
+        seaColor: { value: new THREE.Color(0x1b5c7d) },
+        sunDir: { value: new THREE.Vector3(-0.52, 0.30, -0.80).normalize() },
       },
       vertexShader: `
         varying vec3 vWorldPos;
@@ -85,31 +128,77 @@ export class CoastalStadiumScene {
         }
       `,
       fragmentShader: `
+        precision mediump float;
         uniform vec3 topColor;
+        uniform vec3 midColor;
         uniform vec3 horizonColor;
+        uniform vec3 seaColor;
         uniform vec3 sunDir;
         varying vec3 vWorldPos;
         void main() {
           vec3 dir = normalize(vWorldPos);
-          float h = clamp(dir.y * 1.45, 0.0, 1.0);
-          vec3 col = mix(horizonColor, topColor, pow(h, 0.62));
+          float y = dir.y;
+          float h = clamp(y * 1.45, 0.0, 1.0);
+          float hLow = smoothstep(0.0, 0.38, h);
+          float hHigh = smoothstep(0.24, 1.0, h);
+          vec3 col = mix(horizonColor, midColor, hLow);
+          col = mix(col, topColor, hHigh);
+
+          // Warm golden-hour glow band hugging the coastal horizon
+          float horizBand = clamp(1.0 - abs(y) * 5.2, 0.0, 1.0);
+          horizBand = horizBand * horizBand;
+          col = mix(col, vec3(1.0, 0.87, 0.66), horizBand * 0.36);
+
+          // Soft coastal clouds (cheap trig harmonics, zero pow())
+          if (y > 0.02) {
+            vec2 uv = dir.xz / (y + 0.22);
+            float c1 = sin(uv.x * 1.35 + uv.y * 0.85) * cos(uv.y * 1.15 - uv.x * 0.6);
+            float c2 = sin(uv.x * 2.7 - uv.y * 1.9 + 1.4) * 0.5;
+            float cloud = smoothstep(0.28, 0.85, c1 + c2);
+            float cloudFade = smoothstep(0.03, 0.18, y) * (1.0 - smoothstep(0.42, 0.85, y));
+            float sunSide = clamp(dot(dir, sunDir) * 0.5 + 0.5, 0.0, 1.0);
+            vec3 cloudCol = mix(vec3(0.95, 0.96, 0.99), vec3(1.0, 0.90, 0.74), sunSide * 0.75);
+            col = mix(col, cloudCol, cloud * cloudFade * 0.34);
+          } else {
+            // Distant coastal sea plane below horizon with subtle sunlit shimmer
+            float seaFade = 1.0 - smoothstep(-0.06, 0.02, y);
+            float hLen = length(dir.xz);
+            vec2 hd = hLen > 0.001 ? (dir.xz / hLen) : vec2(0.0, -1.0);
+            vec2 sd = normalize(sunDir.xz);
+            float seaSun = max(dot(hd, sd), 0.0);
+            float sg = seaSun * seaSun;
+            sg = sg * sg * sg * sg;
+            vec3 ocean = mix(seaColor, horizonColor * 0.92, clamp(1.0 + y * 6.0, 0.0, 1.0) * 0.45);
+            ocean += vec3(1.0, 0.88, 0.64) * sg * 0.35;
+            col = mix(col, ocean, seaFade);
+          }
+
+          // Sun halo & crisp solar disc (pure multiplies, zero pow())
           float sunAmt = max(dot(dir, sunDir), 0.0);
-          col += vec3(1.0, 0.88, 0.62) * pow(sunAmt, 14.0) * 0.55;
-          col += vec3(1.0, 0.96, 0.85) * pow(sunAmt, 180.0) * 0.9;
+          float s2 = sunAmt * sunAmt;
+          float s4 = s2 * s2;
+          float s16 = s4 * s4 * s4 * s4;
+          col += vec3(1.0, 0.84, 0.56) * s4 * 0.16;
+          col += vec3(1.0, 0.89, 0.64) * s16 * 0.48;
+          col += vec3(1.0, 0.97, 0.88) * (s16 * s16 * s16) * 0.72;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
-    this.scene.add(new THREE.Mesh(skyGeo, skyMat));
+    const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    skyMesh.matrixAutoUpdate = false;
+    skyMesh.updateMatrix();
+    this.scene.add(skyMesh);
 
-    const hemi = new THREE.HemisphereLight(0xfff7e6, 0x1e5c6b, 1.05);
+    const hemi = new THREE.HemisphereLight(0xfff6e5, 0x1d5866, 1.08);
     this.scene.add(hemi);
 
     // Warm golden-hour directional sunlight casting crisp athlete & ball shadows
-    const sun = new THREE.DirectionalLight(0xffe6bd, 2.55);
+    const sun = new THREE.DirectionalLight(0xffe5ba, 2.55);
     sun.position.set(-16, 17, -14);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    const shadowRes = this._tvMode ? 512 : 2048;
+    sun.shadow.mapSize.set(shadowRes, shadowRes);
     sun.shadow.camera.near = 2;
     sun.shadow.camera.far = 65;
     sun.shadow.camera.left = -18;
@@ -120,154 +209,386 @@ export class CoastalStadiumScene {
     this.scene.add(sun);
 
     // Subtle cool sky fill from behind player so foreground athlete pops crisply
-    const rim = new THREE.DirectionalLight(0x88d4ff, 0.8);
+    const rim = new THREE.DirectionalLight(0x88d4ff, 0.82);
     rim.position.set(10, 9, 18);
     this.scene.add(rim);
   }
 
-  buildCourtAndNet() {
-    // Emerald outer apron
-    const apron = new THREE.Mesh(
-      new THREE.PlaneGeometry(36, 48),
-      new THREE.MeshStandardMaterial({ color: 0x26795f, roughness: 0.78 })
-    );
-    apron.rotation.x = -Math.PI / 2;
-    apron.position.y = -0.015;
-    apron.receiveShadow = true;
-    this.scene.add(apron);
+  createCourtTexture() {
+    // Unified 2048x2048 anisotropic mipmapped hard-court + apron + regulation lines texture
+    // Eliminates oblique line aliasing/shimmer and collapses apron + innerCourt + lines into 1 DrawCall!
+    const W = 2048;
+    const H = 2048;
+    const groundW = 36;
+    const groundL = 48;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
 
-    // Deep ocean-blue hard court
-    const innerCourt = new THREE.Mesh(
-      new THREE.PlaneGeometry(COURT.doublesHalfW * 2, COURT.halfL * 2),
-      new THREE.MeshStandardMaterial({ color: 0x1e5b96, roughness: 0.62, metalness: 0.04 })
-    );
-    innerCourt.rotation.x = -Math.PI / 2;
-    innerCourt.receiveShadow = true;
-    this.scene.add(innerCourt);
+    const pxX = (wx) => ((wx + groundW * 0.5) / groundW) * W;
+    const pxY = (wz) => ((wz + groundL * 0.5) / groundL) * H;
+    const scX = W / groundW;
+    const scY = H / groundL;
 
-    // Crisp white chalk lines
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0xf7fbff });
-    const line = (x, z, w, d) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), lineMat);
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(x, 0.005, z);
-      this.scene.add(m);
-    };
+    // 1. Rich coastal tournament green outer apron with subtle golden-hour center radiance
+    const apronGrad = ctx.createRadialGradient(W * 0.45, H * 0.48, W * 0.08, W * 0.5, H * 0.5, W * 0.68);
+    apronGrad.addColorStop(0, '#277b62');
+    apronGrad.addColorStop(0.62, '#1f6b56');
+    apronGrad.addColorStop(1, '#165242');
+    ctx.fillStyle = apronGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle architectural apron trim frame outside the court
+    const frameX0 = pxX(-11.8);
+    const frameY0 = pxY(-16.2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(frameX0, frameY0, pxX(11.8) - frameX0, pxY(16.2) - frameY0);
+
+    // 2. Deep US/Australian Open cobalt-blue inner hard court with soft sunlight gradation
     const dw = COURT.doublesHalfW;
     const sw = COURT.singlesHalfW;
     const hl = COURT.halfL;
     const sl = COURT.serviceL;
-    // Baselines
-    line(0, hl, dw * 2 + 0.08, 0.09);
-    line(0, -hl, dw * 2 + 0.08, 0.09);
-    // Doubles sidelines
-    line(-dw, 0, 0.07, hl * 2);
-    line(dw, 0, 0.07, hl * 2);
-    // Singles sidelines
-    line(-sw, 0, 0.065, hl * 2);
-    line(sw, 0, 0.065, hl * 2);
-    // Service lines & center service line
-    line(0, sl, sw * 2, 0.06);
-    line(0, -sl, sw * 2, 0.06);
-    line(0, 0, 0.06, sl * 2);
-    // Center service marks on baselines
-    line(0, hl - 0.14, 0.06, 0.28);
-    line(0, -hl + 0.14, 0.06, 0.28);
+    const cx0 = pxX(-dw);
+    const cy0 = pxY(-hl);
+    const cw = pxX(dw) - cx0;
+    const ch = pxY(hl) - cy0;
 
-    // Regulation Tennis Net
-    const netW = (dw + 0.9) * 2;
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.55 });
-    for (const s of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, COURT.netHPost, 14), postMat);
-      post.position.set(s * (netW / 2), COURT.netHPost / 2, 0);
-      post.castShadow = true;
-      this.scene.add(post);
+    // Subtle outer border lip blending green apron into blue hard court
+    ctx.fillStyle = 'rgba(10, 32, 54, 0.28)';
+    ctx.fillRect(cx0 - 4, cy0 - 4, cw + 8, ch + 8);
+
+    const courtGrad = ctx.createLinearGradient(cx0, cy0, cx0 + cw, cy0 + ch);
+    courtGrad.addColorStop(0, '#1c5794');
+    courtGrad.addColorStop(0.5, '#2163a6');
+    courtGrad.addColorStop(1, '#184d85');
+    ctx.fillStyle = courtGrad;
+    ctx.fillRect(cx0, cy0, cw, ch);
+
+    // Subtle sunlit court highlight across the middle rally zone
+    const courtGlow = ctx.createRadialGradient(W * 0.48, H * 0.5, 40, W * 0.5, H * 0.5, ch * 0.52);
+    courtGlow.addColorStop(0, 'rgba(130, 200, 255, 0.09)');
+    courtGlow.addColorStop(1, 'rgba(10, 30, 58, 0.06)');
+    ctx.fillStyle = courtGlow;
+    ctx.fillRect(cx0, cy0, cw, ch);
+
+    // 3. Lightweight tiled acrylic cushion micro-grain (128x128 tile pattern, fast & natural)
+    const grainCanvas = document.createElement('canvas');
+    grainCanvas.width = 128;
+    grainCanvas.height = 128;
+    const gctx = grainCanvas.getContext('2d');
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 1600; i++) {
+      const gx = Math.floor(rand() * 128);
+      const gy = Math.floor(rand() * 128);
+      const bright = rand() > 0.5;
+      gctx.fillStyle = bright ? 'rgba(255, 255, 255, 0.045)' : 'rgba(5, 16, 28, 0.05)';
+      gctx.fillRect(gx, gy, 2, 2);
+    }
+    const grainPat = ctx.createPattern(grainCanvas, 'repeat');
+    if (grainPat) {
+      ctx.fillStyle = grainPat;
+      ctx.fillRect(0, 0, W, H);
     }
 
-    // Net mesh (subtle dark woven grid)
+    // 4. Baked soft ambient occlusion under the net & perimeter walls (grounds scene cleanly on TV!)
+    const netY = pxY(0);
+    const netSpanX0 = pxX(-(dw + 0.95));
+    const netSpanW = pxX(dw + 0.95) - netSpanX0;
+    const netAoHalf = 0.85 * scY;
+    const netAo = ctx.createLinearGradient(0, netY - netAoHalf, 0, netY + netAoHalf);
+    netAo.addColorStop(0, 'rgba(6, 18, 30, 0)');
+    netAo.addColorStop(0.45, 'rgba(6, 18, 30, 0.24)');
+    netAo.addColorStop(0.55, 'rgba(6, 18, 30, 0.24)');
+    netAo.addColorStop(1, 'rgba(6, 18, 30, 0)');
+    ctx.fillStyle = netAo;
+    ctx.fillRect(netSpanX0, netY - netAoHalf, netSpanW, netAoHalf * 2);
+
+    // Subtle perimeter wall ground contact shadow
+    const wallShadowDepth = 1.6 * scY;
+    const topWallY = pxY(-19.0);
+    const topWallAo = ctx.createLinearGradient(0, topWallY, 0, topWallY + wallShadowDepth);
+    topWallAo.addColorStop(0, 'rgba(4, 15, 18, 0.36)');
+    topWallAo.addColorStop(1, 'rgba(4, 15, 18, 0)');
+    ctx.fillStyle = topWallAo;
+    ctx.fillRect(pxX(-16.5), topWallY, pxX(16.5) - pxX(-16.5), wallShadowDepth);
+
+    const botWallY = pxY(19.0);
+    const botWallAo = ctx.createLinearGradient(0, botWallY, 0, botWallY - wallShadowDepth);
+    botWallAo.addColorStop(0, 'rgba(4, 15, 18, 0.36)');
+    botWallAo.addColorStop(1, 'rgba(4, 15, 18, 0)');
+    ctx.fillStyle = botWallAo;
+    ctx.fillRect(pxX(-16.5), botWallY - wallShadowDepth, pxX(16.5) - pxX(-16.5), wallShadowDepth);
+
+    const sideShadowW = 1.5 * scX;
+    const leftWallX = pxX(-16.2);
+    const leftWallAo = ctx.createLinearGradient(leftWallX, 0, leftWallX + sideShadowW, 0);
+    leftWallAo.addColorStop(0, 'rgba(4, 15, 18, 0.32)');
+    leftWallAo.addColorStop(1, 'rgba(4, 15, 18, 0)');
+    ctx.fillStyle = leftWallAo;
+    ctx.fillRect(leftWallX, topWallY, sideShadowW, botWallY - topWallY);
+
+    const rightWallX = pxX(16.2);
+    const rightWallAo = ctx.createLinearGradient(rightWallX, 0, rightWallX - sideShadowW, 0);
+    rightWallAo.addColorStop(0, 'rgba(4, 15, 18, 0.32)');
+    rightWallAo.addColorStop(1, 'rgba(4, 15, 18, 0)');
+    ctx.fillStyle = rightWallAo;
+    ctx.fillRect(rightWallX - sideShadowW, topWallY, sideShadowW, botWallY - topWallY);
+
+    // 5. Anti-aliased pre-filtered regulation chalk lines (soft outer edge + crisp bright core)
+    const drawCourtLine = (xCenter, zCenter, widthM, depthM) => {
+      const rx = pxX(xCenter - widthM * 0.5);
+      const ry = pxY(zCenter - depthM * 0.5);
+      const rw = Math.max(1.5, widthM * scX);
+      const rh = Math.max(1.5, depthM * scY);
+      // Band-limiting soft feather reduces mipmap shimmer on oblique TV viewing angles
+      ctx.fillStyle = 'rgba(244, 249, 255, 0.24)';
+      ctx.fillRect(rx - 1.25, ry - 1.25, rw + 2.5, rh + 2.5);
+      ctx.fillStyle = '#f5faff';
+      ctx.fillRect(rx, ry, rw, rh);
+    };
+
+    // Baselines
+    drawCourtLine(0, hl, dw * 2 + 0.08, 0.095);
+    drawCourtLine(0, -hl, dw * 2 + 0.08, 0.095);
+    // Doubles sidelines
+    drawCourtLine(-dw, 0, 0.075, hl * 2 + 0.095);
+    drawCourtLine(dw, 0, 0.075, hl * 2 + 0.095);
+    // Singles sidelines
+    drawCourtLine(-sw, 0, 0.07, hl * 2);
+    drawCourtLine(sw, 0, 0.07, hl * 2);
+    // Service lines & center service line
+    drawCourtLine(0, sl, sw * 2 + 0.07, 0.068);
+    drawCourtLine(0, -sl, sw * 2 + 0.07, 0.068);
+    drawCourtLine(0, 0, 0.068, sl * 2);
+    // Center service marks on baselines
+    drawCourtLine(0, hl - 0.16, 0.068, 0.30);
+    drawCourtLine(0, -hl + 0.16, 0.068, 0.30);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.max(1, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  createNetTexture(netW, netH) {
+    // Mipmapped braided tennis net texture (eliminates 1px wireframe shimmer & aliasing)
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, size, size);
+
+    // Subtle translucent dark backing so net reads cleanly from TV distance
+    ctx.fillStyle = 'rgba(12, 24, 36, 0.14)';
+    ctx.fillRect(0, 0, size, size);
+
+    // Woven square cord strands with soft anti-aliased edges (2x2 mesh cells per tile)
+    const step = size / 2;
+    const drawCord = (x1, y1, x2, y2) => {
+      ctx.strokeStyle = 'rgba(10, 20, 30, 0.34)';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(18, 30, 42, 0.88)';
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(220, 236, 248, 0.22)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x1 - 1, y1 - 1);
+      ctx.lineTo(x2 - 1, y2 - 1);
+      ctx.stroke();
+    };
+
+    for (let i = 0; i <= 2; i++) {
+      const p = i * step;
+      drawCord(p, 0, p, size);
+      drawCord(0, p, size, p);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(Math.round(netW * 4.5), Math.max(4, Math.round(netH * 4.5)));
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.max(1, Math.min(4, this.renderer.capabilities.getMaxAnisotropy()));
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  buildCourtAndNet() {
+    // 1. Unified single-DrawCall court ground (outer apron + cobalt hard court + anisotropic anti-aliased lines!)
+    const courtTex = this.createCourtTexture();
+    const courtMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(36, 48),
+      new THREE.MeshStandardMaterial({
+        map: courtTex,
+        roughness: 0.72,
+        metalness: 0.03,
+      })
+    );
+    courtMesh.rotation.x = -Math.PI / 2;
+    courtMesh.position.y = 0;
+    courtMesh.receiveShadow = !this._tvMode;
+    courtMesh.matrixAutoUpdate = false;
+    courtMesh.updateMatrix();
+    this.scene.add(courtMesh);
+
+    // 2. Regulation Tennis Net Posts (merged into 1 DrawCall!)
+    const dw = COURT.doublesHalfW;
+    const netW = (dw + 0.9) * 2;
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.55 });
+    const postGeos = [];
+    for (const s of [-1, 1]) {
+      const pg = new THREE.CylinderGeometry(0.055, 0.06, COURT.netHPost, 12);
+      pg.translate(s * (netW / 2), COURT.netHPost / 2, 0);
+      postGeos.push(pg);
+    }
+    const mergedPosts = mergeGeometries(postGeos, false);
+    postGeos.forEach((g) => g.dispose());
+    if (mergedPosts) {
+      const postsMesh = new THREE.Mesh(mergedPosts, postMat);
+      postsMesh.castShadow = !this._tvMode;
+      postsMesh.matrixAutoUpdate = false;
+      postsMesh.updateMatrix();
+      this.scene.add(postsMesh);
+    }
+
+    // 3. Woven Mipmapped Tennis Net (2 triangles, zero wireframe aliasing!)
+    const netTex = this.createNetTexture(netW, COURT.netHCenter);
     const netPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(netW, COURT.netHCenter, 44, 6),
+      new THREE.PlaneGeometry(netW, COURT.netHCenter, 1, 1),
       new THREE.MeshBasicMaterial({
-        color: 0x10222f,
-        wireframe: true,
+        map: netTex,
         transparent: true,
-        opacity: 0.48,
+        depthWrite: false,
+        side: THREE.DoubleSide,
       })
     );
     netPlane.position.set(0, COURT.netHCenter / 2, 0);
+    netPlane.matrixAutoUpdate = false;
+    netPlane.updateMatrix();
     this.scene.add(netPlane);
 
-    // Crisp white top net tape & center strap
-    const tape = new THREE.Mesh(
-      new THREE.BoxGeometry(netW + 0.06, 0.075, 0.055),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 })
-    );
-    tape.position.set(0, COURT.netHCenter + 0.01, 0);
-    tape.castShadow = true;
-    this.scene.add(tape);
-
-    const strap = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, COURT.netHCenter, 0.06),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
-    );
-    strap.position.set(0, COURT.netHCenter / 2, 0);
-    this.scene.add(strap);
+    // 4. Crisp white top net tape & center strap (merged into 1 DrawCall!)
+    const tapeGeo = new THREE.BoxGeometry(netW + 0.06, 0.075, 0.055);
+    tapeGeo.translate(0, COURT.netHCenter + 0.01, 0);
+    const strapGeo = new THREE.BoxGeometry(0.06, COURT.netHCenter, 0.06);
+    strapGeo.translate(0, COURT.netHCenter / 2, 0);
+    const mergedTape = mergeGeometries([tapeGeo, strapGeo], false);
+    tapeGeo.dispose();
+    strapGeo.dispose();
+    if (mergedTape) {
+      const tapeMesh = new THREE.Mesh(
+        mergedTape,
+        new THREE.MeshStandardMaterial({ color: 0xf8fbff, roughness: 0.36 })
+      );
+      tapeMesh.castShadow = !this._tvMode;
+      tapeMesh.matrixAutoUpdate = false;
+      tapeMesh.updateMatrix();
+      this.scene.add(tapeMesh);
+    }
   }
 
   buildStadiumStands() {
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x16443d, roughness: 0.65 });
-    const accentWallMat = new THREE.MeshStandardMaterial({ color: 0xf5efe2, roughness: 0.7 });
-    const benchMat = new THREE.MeshStandardMaterial({ color: 0x9c7248, roughness: 0.72 });
+    // Mature Grand Slam coastal stadium palette: deep pine walls + warm travertine trim + cedar seating
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x123b34, roughness: 0.62 });
+    const accentWallMat = new THREE.MeshStandardMaterial({ color: 0xede6d8, roughness: 0.68 });
+    const benchMat = new THREE.MeshStandardMaterial({ color: 0xa67e54, roughness: 0.72 });
 
-    // Low court-level perimeter walls
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(34, 1.35, 0.6), wallMat);
-    backWall.position.set(0, 0.675, -18.5);
-    backWall.receiveShadow = true;
-    this.scene.add(backWall);
+    // Merge static walls, benches & architectural trim into 3 single draw calls (0 extra DrawCalls!)
+    const wallGeos = [];
+    const benchGeos = [];
+    const accentGeos = [];
+    const pushBox = (arr, w, h, d, x, y, z) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(x, y, z);
+      arr.push(g);
+    };
 
-    for (const s of [-1, 1]) {
-      const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.35, 40), wallMat);
-      sideWall.position.set(s * 16.5, 0.675, 0);
-      sideWall.receiveShadow = true;
-      this.scene.add(sideWall);
+    // Low court-level perimeter backboards + crisp white/stone top coping rail (both far -Z & near +Z)
+    for (const zSign of [-1, 1]) {
+      pushBox(wallGeos, 34, 1.32, 0.62, 0, 0.66, zSign * 19.2);
+      pushBox(accentGeos, 34.4, 0.11, 0.74, 0, 1.37, zSign * 19.2);
+      // Clean vertical structural pilasters along the court backboard
+      for (const px of [-15.8, -8.0, 0, 8.0, 15.8]) {
+        pushBox(accentGeos, 0.32, 1.36, 0.70, px, 0.68, zSign * 19.2);
+      }
     }
 
-    // Tiered stadium seating behind far baseline & sides
-    const tiers = 5;
+    for (const s of [-1, 1]) {
+      pushBox(wallGeos, 0.62, 1.32, 39.2, s * 16.5, 0.66, 0);
+      pushBox(accentGeos, 0.74, 0.11, 39.4, s * 16.5, 1.37, 0);
+      for (const pz of [-13.0, -4.5, 4.5, 13.0]) {
+        pushBox(accentGeos, 0.70, 1.36, 0.32, s * 16.5, 0.68, pz);
+      }
+    }
+
+    // Tiered stadium seating behind BOTH baselines (-Z and +Z) & sides
+    const tiers = this._tvMode ? 3 : 5;
+    const endStepX = this._tvMode ? 2.1 : 0.92;
+    const sideStepZ = this._tvMode ? 2.6 : 1.15;
     const spectatorTransforms = [];
     const spectatorColors = [];
-    const palette = [0xff6b4a, 0x38bdf8, 0xfacc15, 0xf8fafc, 0x34d399, 0xfb7185, 0x818cf8, 0xfdba74];
+    // Refined coastal resort audience palette (mature, harmonious under golden-hour lighting)
+    const palette = [0xf4f1ea, 0x26466d, 0x4b8bb8, 0xd87a56, 0x3b7a68, 0xe2c799, 0x5c6f82, 0xe8b85a];
 
     for (let t = 0; t < tiers; t++) {
-      const y = 1.45 + t * 0.82;
-      const zFar = -19.4 - t * 1.15;
-      const step = new THREE.Mesh(new THREE.BoxGeometry(34 + t * 2.2, 0.78, 1.15), t % 2 === 0 ? benchMat : accentWallMat);
-      step.position.set(0, y, zFar);
-      step.receiveShadow = true;
-      this.scene.add(step);
+      const y = 1.48 + t * 0.82;
+      const tierArr = t % 2 === 0 ? benchGeos : accentGeos;
+      for (const zSign of [-1, 1]) {
+        const zEnd = zSign * (20.15 + t * 1.15);
+        pushBox(tierArr, 34 + t * 2.2, 0.76, 1.14, 0, y, zEnd);
+        // Subtle crisp step lip on cedar tiers
+        if (t % 2 === 0) {
+          pushBox(accentGeos, 34 + t * 2.2, 0.08, 0.14, 0, y + 0.40, zEnd - zSign * 0.52);
+        }
 
-      // Populate far stand spectators
-      for (let x = -15.2; x <= 15.2; x += 0.92) {
-        if (Math.abs(x) < 1.3 || Math.abs(x - 7.5) < 0.7 || Math.abs(x + 7.5) < 0.7) continue; // stadium aisles
-        if (Math.random() < 0.14) continue;
-        spectatorTransforms.push({
-          x: x + (Math.random() - 0.5) * 0.25,
-          y: y + 0.66,
-          z: zFar + (Math.random() - 0.5) * 0.2,
-          phase: Math.random() * Math.PI * 2,
-        });
-        spectatorColors.push(palette[Math.floor(Math.random() * palette.length)]);
+        for (let x = -15.2; x <= 15.2; x += endStepX) {
+          if (Math.abs(x) < 1.3 || Math.abs(x - 7.5) < 0.7 || Math.abs(x + 7.5) < 0.7) continue;
+          if (Math.random() < 0.16) continue;
+          spectatorTransforms.push({
+            x: x + (Math.random() - 0.5) * 0.25,
+            y: y + 0.66,
+            z: zEnd + (Math.random() - 0.5) * 0.2,
+            phase: Math.random() * Math.PI * 2,
+          });
+          spectatorColors.push(palette[Math.floor(Math.random() * palette.length)]);
+        }
       }
 
       // Side stands
       for (const s of [-1, 1]) {
-        const xSide = s * (17.4 + t * 1.15);
-        const sideStep = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.78, 38), t % 2 === 0 ? benchMat : accentWallMat);
-        sideStep.position.set(xSide, y, -1);
-        this.scene.add(sideStep);
+        const xSide = s * (17.45 + t * 1.15);
+        pushBox(tierArr, 1.14, 0.76, 40, xSide, y, 0);
+        if (t % 2 === 0) {
+          pushBox(accentGeos, 0.14, 0.08, 40, xSide - s * 0.52, y + 0.40, 0);
+        }
 
-        for (let z = -16.5; z <= 12.0; z += 1.1) {
-          if (Math.random() < 0.22) continue;
+        for (let z = -16.5; z <= 16.5; z += sideStepZ) {
+          if (Math.random() < 0.24) continue;
           spectatorTransforms.push({
             x: xSide + (Math.random() - 0.5) * 0.2,
             y: y + 0.66,
@@ -279,14 +600,36 @@ export class CoastalStadiumScene {
       }
     }
 
-    // Outer stadium rim wall behind top tier
-    const rimBack = new THREE.Mesh(new THREE.BoxGeometry(46, 2.2, 0.8), wallMat);
-    rimBack.position.set(0, 6.2, -25.4);
-    this.scene.add(rimBack);
+    // Outer stadium rim walls + clean cornice trim behind top tiers on both ends
+    const rimY = this._tvMode ? 4.8 : 6.1;
+    const rimZ = this._tvMode ? 24.0 : 26.2;
+    for (const zSign of [-1, 1]) {
+      pushBox(wallGeos, 44, 2.1, 0.8, 0, rimY, zSign * rimZ);
+      pushBox(accentGeos, 44.4, 0.18, 0.96, 0, rimY + 1.1, zSign * rimZ);
+    }
+
+    const addMergedStatic = (geos, mat, receiveShadow) => {
+      if (!geos.length) return;
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (!merged) return;
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.receiveShadow = receiveShadow;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      this.scene.add(mesh);
+    };
+    addMergedStatic(wallGeos, wallMat, !this._tvMode);
+    addMergedStatic(benchGeos, benchMat, !this._tvMode);
+    addMergedStatic(accentGeos, accentWallMat, !this._tvMode);
 
     // Instanced stylized stadium spectators (super fast single draw call!)
-    const specGeo = new THREE.CapsuleGeometry(0.2, 0.36, 4, 8);
-    const specMat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
+    const specGeo = this._tvMode
+      ? new THREE.CylinderGeometry(0.18, 0.22, 0.56, 6)
+      : new THREE.CapsuleGeometry(0.2, 0.36, 4, 8);
+    const specMat = this._tvMode
+      ? new THREE.MeshLambertMaterial()
+      : new THREE.MeshStandardMaterial({ roughness: 0.7 });
     const inst = new THREE.InstancedMesh(specGeo, specMat, spectatorTransforms.length);
     const dummy = new THREE.Object3D();
     const c = new THREE.Color();
@@ -300,36 +643,93 @@ export class CoastalStadiumScene {
     });
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.matrixAutoUpdate = false;
+    inst.updateMatrix();
     this.scene.add(inst);
     this.crowdInstanced = inst;
     this.crowdMeta = spectatorTransforms;
   }
 
   buildCoastalPalms() {
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7c5838, roughness: 0.85 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f7d46, roughness: 0.68, side: THREE.DoubleSide });
-    const positions = [
-      [-15, -26.5, 1.15],
-      [-7.5, -27.5, 1.3],
-      [-1.5, -28.0, 1.05],
-      [6.5, -27.2, 1.25],
-      [14.5, -26.5, 1.15],
-      [-23, -15, 1.2],
-      [23, -14, 1.2],
-    ];
+    const trunkMat = this._tvMode
+      ? new THREE.MeshLambertMaterial({ color: 0x7c5838 })
+      : new THREE.MeshStandardMaterial({ color: 0x7c5838, roughness: 0.85 });
+    const leafMat = this._tvMode
+      ? new THREE.MeshLambertMaterial({ color: 0x2f7d46, side: THREE.DoubleSide })
+      : new THREE.MeshStandardMaterial({ color: 0x2f7d46, roughness: 0.68, side: THREE.DoubleSide });
+    const positions = this._tvMode
+      ? [
+          [-15, -27.2, 1.15],
+          [-1.5, -28.6, 1.15],
+          [14.5, -27.2, 1.15],
+          [-15, 27.2, 1.15],
+          [2.0, 28.4, 1.15],
+          [14.5, 27.2, 1.15],
+        ]
+      : [
+          [-15, -27.2, 1.15],
+          [-7.5, -28.2, 1.3],
+          [-1.5, -28.6, 1.05],
+          [6.5, -27.8, 1.25],
+          [14.5, -27.2, 1.15],
+          [-15, 27.2, 1.15],
+          [-6.5, 28.0, 1.25],
+          [2.0, 28.4, 1.1],
+          [11.5, 27.5, 1.2],
+          [-23, -15, 1.2],
+          [23, -14, 1.2],
+          [-23, 14, 1.15],
+          [23, 15, 1.15],
+        ];
+    const frondCount = this._tvMode ? 4 : 7;
+    const sharedTrunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 10.5, this._tvMode ? 5 : 8);
+    const sharedFrondGeo = new THREE.ConeGeometry(0.85, 4.2, this._tvMode ? 3 : 4);
+    if (this._tvMode) {
+      // On TV: 2 instanced meshes total for ALL palm trunks & fronds (2 draw calls instead of 30!)
+      const trunkInst = new THREE.InstancedMesh(sharedTrunkGeo, trunkMat, positions.length);
+      const frondInst = new THREE.InstancedMesh(sharedFrondGeo, leafMat, positions.length * frondCount);
+      const d = new THREE.Object3D();
+      let fi = 0;
+      positions.forEach(([x, z, sc], ti) => {
+        const tilt = (Math.random() - 0.5) * 0.14;
+        d.position.set(x, 5.25 * sc, z);
+        d.rotation.set(0, 0, tilt);
+        d.scale.set(sc, sc, sc);
+        d.updateMatrix();
+        trunkInst.setMatrixAt(ti, d.matrix);
+        const cx = x + tilt * -4 * sc;
+        const cy = 10.2 * sc;
+        for (let i = 0; i < frondCount; i++) {
+          const ang = (i / frondCount) * Math.PI * 2;
+          d.position.set(cx + Math.cos(ang) * 1.6 * sc, cy + 0.25 * sc, z + Math.sin(ang) * 1.6 * sc);
+          d.rotation.set(0, -ang, -Math.PI * 0.38);
+          d.scale.set(sc, sc, sc);
+          d.updateMatrix();
+          frondInst.setMatrixAt(fi++, d.matrix);
+        }
+      });
+      trunkInst.instanceMatrix.needsUpdate = true;
+      frondInst.instanceMatrix.needsUpdate = true;
+      trunkInst.matrixAutoUpdate = false;
+      frondInst.matrixAutoUpdate = false;
+      this.scene.add(trunkInst, frondInst);
+      return;
+    }
     for (const [x, z, sc] of positions) {
       const tree = new THREE.Group();
       tree.position.set(x, 0, z);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22 * sc, 0.38 * sc, 10.5 * sc, 8), trunkMat);
+      const trunk = new THREE.Mesh(sharedTrunkGeo, trunkMat);
+      trunk.scale.set(sc, sc, sc);
       trunk.position.y = 5.25 * sc;
       trunk.rotation.z = (Math.random() - 0.5) * 0.14;
       tree.add(trunk);
 
       const crown = new THREE.Group();
       crown.position.set(trunk.rotation.z * -4 * sc, 10.2 * sc, 0);
-      for (let i = 0; i < 7; i++) {
-        const ang = (i / 7) * Math.PI * 2;
-        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.85 * sc, 4.2 * sc, 4), leafMat);
+      for (let i = 0; i < frondCount; i++) {
+        const ang = (i / frondCount) * Math.PI * 2;
+        const frond = new THREE.Mesh(sharedFrondGeo, leafMat);
+        frond.scale.set(sc, sc, sc);
         frond.position.set(Math.cos(ang) * 1.6 * sc, 0.25 * sc, Math.sin(ang) * 1.6 * sc);
         frond.rotation.z = -Math.PI * 0.38;
         frond.rotation.y = -ang;
@@ -504,22 +904,47 @@ export class CoastalStadiumScene {
   }
 
   updateGripCameraGoal(playerX, playerZ) {
-    // Close-up 3/4 portrait camera showing the protagonist & live racket clearly on the left side!
-    this.camGoalPos.set(playerX + 1.15, 1.72, playerZ + 2.75);
-    this.camGoalTarget.set(playerX + 0.78, 1.20, playerZ - 0.15);
+    if (this.splitScreen) {
+      // Shift P1 slightly right within the left half-screen so left sidebar never obscures the racket!
+      this.camGoalPos.set(playerX + 0.25, 1.78, playerZ + 3.05);
+      this.camGoalTarget.set(playerX - 0.28, 1.18, playerZ - 0.15);
+    } else {
+      // Close-up 3/4 portrait camera showing the protagonist & live racket clearly on the open RIGHT side!
+      this.camGoalPos.set(playerX + 0.35, 1.72, playerZ + 2.90);
+      this.camGoalTarget.set(playerX - 0.72, 1.20, playerZ - 0.15);
+    }
+  }
+
+  updateGripCameraGoal2(oppX, oppZ) {
+    // Mirrored close-up portrait for P2 on the right half-screen (P2 faces +Z)!
+    this.camGoalPos2.set(oppX - 0.55, 1.78, oppZ - 2.95);
+    this.camGoalTarget2.set(oppX - 0.08, 1.18, oppZ + 0.15);
   }
 
   updateCameraGoal(playerX, playerZ, ballPos, inRally) {
-    // Sleek Switch/TopSpin dynamic behind-the-player broadcast camera (tracks net approaches & high lobs!)
-    const camX = playerX * 0.48;
-    const camZ = Math.max(12.2, playerZ + 7.0);
+    // Behind-the-player broadcast camera for P1 (+Z looking toward -Z; clamped inside perimeter wall ±18.6!)
+    const camX = playerX * (this.splitScreen ? 0.56 : 0.48);
+    const camZ = Math.min(18.5, Math.max(12.2, playerZ + (this.splitScreen ? 7.6 : 7.0)));
     const lobLift = ballPos && ballPos.y > 3.2 ? Math.min(1.6, (ballPos.y - 3.2) * 0.35) : 0;
-    const camY = (inRally ? 4.95 : 5.35) + lobLift * 0.4;
+    const camY = (this.splitScreen ? 5.25 : (inRally ? 4.95 : 5.35)) + lobLift * 0.4;
     this.camGoalPos.set(camX, camY, camZ);
     const lookX = playerX * 0.24 + (ballPos ? ballPos.x * 0.16 : 0);
-    const lookY = 1.15 + lobLift * 0.55;
+    const lookY = (this.splitScreen ? 0.98 : 1.15) + lobLift * 0.55;
     const lookZ = ballPos ? Math.max(-5.5, Math.min(3.5, ballPos.z * 0.32 - 1.2)) : -1.8;
     this.camGoalTarget.set(lookX, lookY, lookZ);
+  }
+
+  updateCameraGoal2(oppX, oppZ, ballPos, inRally) {
+    // Symmetric behind-the-player broadcast camera for P2 (-Z looking toward +Z across the net!)
+    const camX = oppX * 0.56;
+    const camZ = Math.max(-18.5, Math.min(-12.2, oppZ - 7.6));
+    const lobLift = ballPos && ballPos.y > 3.2 ? Math.min(1.6, (ballPos.y - 3.2) * 0.35) : 0;
+    const camY = 5.25 + lobLift * 0.4;
+    this.camGoalPos2.set(camX, camY, camZ);
+    const lookX = oppX * 0.24 + (ballPos ? ballPos.x * 0.16 : 0);
+    const lookY = 0.98 + lobLift * 0.55;
+    const lookZ = ballPos ? Math.min(5.5, Math.max(-3.5, ballPos.z * 0.32 + 1.2)) : 1.8;
+    this.camGoalTarget2.set(lookX, lookY, lookZ);
   }
 
   render(dt) {
@@ -533,7 +958,7 @@ export class CoastalStadiumScene {
     // Subtle crowd bounce on points/winners
     if (this.cheerTimer > 0 && this.crowdInstanced) {
       this.cheerTimer = Math.max(0, this.cheerTimer - dt);
-      const dummy = new THREE.Object3D();
+      const dummy = this._crowdDummy;
       const amp = Math.min(1, this.cheerTimer) * 0.22;
       for (let i = 0; i < this.crowdMeta.length; i++) {
         const m = this.crowdMeta[i];
@@ -587,13 +1012,43 @@ export class CoastalStadiumScene {
     this.camPos.lerp(this.camGoalPos, smooth);
     this.camTarget.lerp(this.camGoalTarget, smooth);
 
-    this.camera.position.copy(this.camPos);
-    if (this.shakeAmount > 0.002) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shakeAmount;
-      this.camera.position.y += (Math.random() - 0.5) * this.shakeAmount;
-      this.shakeAmount *= Math.exp(-dt * 14);
-    }
+    const shakeX = this.shakeAmount > 0.002 ? (Math.random() - 0.5) * this.shakeAmount : 0;
+    const shakeY = this.shakeAmount > 0.002 ? (Math.random() - 0.5) * this.shakeAmount : 0;
+    if (this.shakeAmount > 0.002) this.shakeAmount *= Math.exp(-dt * 14);
+
+    this.camera.position.set(this.camPos.x + shakeX, this.camPos.y + shakeY, this.camPos.z);
     this.camera.lookAt(this.camTarget);
-    this.renderer.render(this.scene, this.camera);
+
+    const w = this._viewportW || Math.max(1, this.container.clientWidth);
+    const h = this._viewportH || Math.max(1, this.container.clientHeight);
+
+    // Update shadow map at most once per frame (disabled on TV mode for smooth 60fps on Mali-G31)
+    this._frameCounter++;
+    this.renderer.shadowMap.needsUpdate = !this._tvMode;
+
+    if (!this.splitScreen) {
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, w, h);
+      this.renderer.render(this.scene, this.camera);
+    } else {
+      this.camPos2.lerp(this.camGoalPos2, smooth);
+      this.camTarget2.lerp(this.camGoalTarget2, smooth);
+      this.camera2.position.set(this.camPos2.x - shakeX, this.camPos2.y + shakeY, this.camPos2.z);
+      this.camera2.lookAt(this.camTarget2);
+
+      const halfW = Math.floor(w / 2);
+      this.renderer.setScissorTest(true);
+
+      // Left half: Player 1 (near baseline, looking -Z)
+      this.renderer.setViewport(0, 0, halfW, h);
+      this.renderer.setScissor(0, 0, halfW, h);
+      this.renderer.render(this.scene, this.camera);
+
+      // Right half: Player 2 (far baseline, looking +Z) — reuses shadow map from left pass!
+      this.renderer.shadowMap.needsUpdate = false;
+      this.renderer.setViewport(halfW, 0, w - halfW, h);
+      this.renderer.setScissor(halfW, 0, w - halfW, h);
+      this.renderer.render(this.scene, this.camera2);
+    }
   }
 }
