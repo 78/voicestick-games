@@ -544,6 +544,7 @@ function executeHumanStroke(side, stroke) {
   const hitterPromptEl = isP2 ? actionPromptP2 : actionPrompt;
   const zSign = isP2 ? -1 : 1; // P1 at +Z faces -Z (+1); P2 at -Z faces +Z (-1)
   const pTag = game.mode === '2p' ? (isP2 ? '2P ' : '1P ') : '';
+  const hapticRole = game.mode === '2p' ? (isP2 ? 'rightHand' : 'leftHand') : 'racket';
 
   sfx.ensure();
   const nowStroke = performance.now();
@@ -593,8 +594,8 @@ function executeHumanStroke(side, stroke) {
     hitter.triggerSwing(isIntentionalBHServe ? 'BH_CROSS' : 'SERVE', apexSweet ? '#ffaa2b' : (isP2 ? '#a3e635' : '#ffca4b'));
     sfx.racketHit({ power: 0.9 + servePower * 0.3, spin: 'flat', isSmash: !isIntentionalBHServe });
     bridge.triggerHaptic(apexSweet
-      ? { intensity: 0.95, durationMs: 12, freqHz: 170, brake: 1 }
-      : { intensity: 0.82, durationMs: 12, freqHz: 170, brake: 1 });
+      ? { intensity: 0.95, durationMs: 12, freqHz: 170, brake: 1, role: hapticRole }
+      : { intensity: 0.82, durationMs: 12, freqHz: 170, brake: 1, role: hapticRole });
     stadium.spawnImpactBurst(game.ballPos, apexSweet ? 0xff9f2e : (isP2 ? 0xa3e635 : 0xffca4b), apexSweet ? 0.2 : 0.14);
     game.hitstopTimer = apexSweet ? 0.045 : 0.03;
 
@@ -796,9 +797,9 @@ function executeHumanStroke(side, stroke) {
   hitter.triggerSwing(effectiveLabel, effectiveColor);
   sfx.racketHit({ power: stroke.power * timingBonus, spin: effectiveSpin, isSmash: effectiveSpin === 'smash' });
   if (effectiveSpin === 'smash') {
-    bridge.triggerHaptic({ intensity: 1.0, durationMs: 16, freqHz: 170, brake: 1 });
+    bridge.triggerHaptic({ intensity: 1.0, durationMs: 16, freqHz: 170, brake: 1, role: hapticRole });
   } else if (effectiveStyle === 'volley') {
-    bridge.triggerHaptic({ intensity: 0.72, durationMs: 9, freqHz: 170, brake: 1 });
+    bridge.triggerHaptic({ intensity: 0.72, durationMs: 9, freqHz: 170, brake: 1, role: hapticRole });
   } else {
     const perfectHit = timingLabel === 'PERFECT!';
     const hitIntensity = Math.min(1.0, 0.65 + stroke.power * 0.25 + (perfectHit ? 0.08 : 0));
@@ -808,6 +809,7 @@ function executeHumanStroke(side, stroke) {
       durationMs: hitDurationMs,
       freqHz: 170,
       brake: 1,
+      role: hapticRole,
     });
   }
   stadium.spawnImpactBurst(game.ballPos, effectiveColor, effectiveSpin === 'smash' ? 0.28 : 0.12);
@@ -1099,7 +1101,7 @@ function stepMatch(dt) {
     if (is2P) opponent.setPrep('ready');
 
     const dz1 = game.ballPos.z - player.z;
-    const inStrikeWindow = dz1 >= -4.2 && dz1 <= 1.85;
+    const inStrikeWindow = dz1 >= -4.2 && dz1 <= 0.65;
 
     // Consume 1P buffered early swing the instant the ball enters the strike zone!
     if (game.pendingSwing) {
@@ -1153,7 +1155,7 @@ function stepMatch(dt) {
     opponent.setTarget(tx2, tz2);
 
     const dz2 = (game.ballPos.z - opponent.z) * -1;
-    const inStrikeWindow2 = dz2 >= -4.2 && dz2 <= 1.85;
+    const inStrikeWindow2 = dz2 >= -4.2 && dz2 <= 0.65;
 
     // Consume 2P buffered early swing the instant the ball enters the strike zone!
     if (game.pendingSwingP2) {

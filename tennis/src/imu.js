@@ -337,7 +337,7 @@ export class MotionBridgeClient {
         this.connected = false;
         this.authorized = false;
         this.lockedRoles = null;
-        if (this._roleSwitchInFlight) return;
+        this._roleSwitchInFlight = false;
         if (this.superseded || this.authDenied) return;
         this.onStatus?.('disconnected', '与本机 VoiceStick 断开，重连中…');
         this.scheduleReconnect();
