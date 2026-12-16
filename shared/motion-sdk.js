@@ -16,7 +16,7 @@ export function detectBrowserSupport() {
   return { supported, isSafari, isChrome, isEdge, isFirefox, isHttps, name };
 }
 
-export function decodeMotionWireSample(arrayBuffer) {
+export function decodeMotionWireSample(arrayBuffer, coordinateFrame = 'legacy') {
   if (arrayBuffer.byteLength !== 36) return null;
   const view = new DataView(arrayBuffer);
   if (view.getUint8(0) !== 1 || view.getUint8(1) !== 0x11) return null;
@@ -42,6 +42,7 @@ export function decodeMotionWireSample(arrayBuffer) {
     seq,
     deviceMs: timeMs,
     hostMs: performance.now(),
+    coordinateFrame,
     accel: [ax, ay, az],
     gyro: [gx, gy, gz],
   };
@@ -78,6 +79,7 @@ export class VoiceStickMotionClient {
     this.ws = null;
     this.connected = false;
     this.authorized = false;
+    this.imuCoordinateFrame = 'legacy';
     this.superseded = false;
     this.authDenied = false;
     this.reconnectTimer = null;
@@ -104,7 +106,7 @@ export class VoiceStickMotionClient {
 
       ws.addEventListener('message', (ev) => {
         if (ev.data instanceof ArrayBuffer) {
-          const sample = decodeMotionWireSample(ev.data);
+          const sample = decodeMotionWireSample(ev.data, this.imuCoordinateFrame);
           if (sample) this.onSample?.(sample);
           return;
         }
@@ -121,6 +123,7 @@ export class VoiceStickMotionClient {
             this.onAuthDenied?.(msg.origin || window.location.origin);
           } else if (msg.type === 'welcome') {
             this.authorized = true;
+            this.imuCoordinateFrame = msg.imuCoordinateFrame || 'legacy';
             this.onStatus?.('connected', '已连接 VoiceStick');
             this.onWelcome?.(msg);
             if (!this.passive && this.desiredRoles.length > 0) {
@@ -251,10 +254,12 @@ export class RemoteMenuController {
   pushSample(sample) {
     if (!this.enabled || !sample) return;
     const now = performance.now();
-    // Board axes: accel[1] / gyro[2] respond intuitively to wrist tilt/turn left-right
-    // and accel[0] / gyro[1] respond to pitch up-down.
-    const [ax, ay] = sample.accel;
-    const [, gy, gz] = sample.gyro;
+    // Normalize into legacy menu axes if standard right_up_front is provided
+    const isHandheld = sample.coordinateFrame === 'right_up_front';
+    const ax = isHandheld ? -sample.accel[1] : sample.accel[0];
+    const ay = isHandheld ? sample.accel[0] : sample.accel[1];
+    const gy = isHandheld ? sample.gyro[0] : sample.gyro[1];
+    const gz = sample.gyro[2];
 
     // Gentle flick via gyro OR sustained tilt via gravity
     const tiltVal = Math.abs(ay) > Math.abs(ax) ? ay : ax;

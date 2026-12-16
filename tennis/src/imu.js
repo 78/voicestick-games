@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // Matches MotionWire 36-byte sample frame from VoiceStickApp (BMI270 100 Hz)
-export function decodeMotionWireSample(arrayBuffer) {
+export function decodeMotionWireSample(arrayBuffer, coordinateFrame = 'legacy') {
   if (arrayBuffer.byteLength !== 36) return null;
   const view = new DataView(arrayBuffer);
   if (view.getUint8(0) !== 1 || view.getUint8(1) !== 0x11) return null;
@@ -28,6 +28,7 @@ export function decodeMotionWireSample(arrayBuffer) {
     seq,
     deviceMs: timeMs,
     hostMs: performance.now(),
+    coordinateFrame,
     accel: [ax, ay, az],
     gyro: [gx, gy, gz],
   };
@@ -104,8 +105,9 @@ export class RacketPoseTracker {
   }
 
   update(sample) {
-    const accel = boardToRacket(sample.accel);
-    const gyroRaw = boardToRacket(sample.gyro);
+    const isHandheld = sample.coordinateFrame === 'right_up_front';
+    const accel = isHandheld ? new THREE.Vector3(...sample.accel) : boardToRacket(sample.accel);
+    const gyroRaw = isHandheld ? new THREE.Vector3(...sample.gyro) : boardToRacket(sample.gyro);
 
     const gLen = accel.length();
     const gSpeed = gyroRaw.length();
@@ -280,7 +282,7 @@ export class MotionBridgeClient {
       ws.addEventListener('message', (ev) => {
         if (this.ws !== ws) return;
         if (ev.data instanceof ArrayBuffer) {
-          const sample = decodeMotionWireSample(ev.data);
+          const sample = decodeMotionWireSample(ev.data, this.imuCoordinateFrame || 'legacy');
           if (sample) this.onSample?.(sample);
           return;
         }
@@ -297,6 +299,7 @@ export class MotionBridgeClient {
             this.onStatus?.('auth_denied', '已拒绝此网站访问 VoiceStick');
           } else if (msg.type === 'welcome') {
             this.authorized = true;
+            this.imuCoordinateFrame = msg.imuCoordinateFrame || 'legacy';
             this.lockedRoles = null;
             this._roleSwitchInFlight = false;
             this.onStatus?.('connected', '已连接 VoiceStick');

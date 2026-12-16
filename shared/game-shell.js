@@ -259,8 +259,9 @@ export class SixAxisTracker {
   }
 
   update(sample) {
-    const rawAcc = boardToHandheld(sample.accel);
-    const rawGyr = boardToHandheld(sample.gyro);
+    const isHandheld = sample.coordinateFrame === 'right_up_front';
+    const rawAcc = isHandheld ? [sample.accel[0], sample.accel[1], sample.accel[2]] : boardToHandheld(sample.accel);
+    const rawGyr = isHandheld ? [sample.gyro[0], sample.gyro[1], sample.gyro[2]] : boardToHandheld(sample.gyro);
     const tMs = sample.deviceMs ?? performance.now();
     let dt = 0.01;
     if (this.prevMs !== null) {

@@ -1843,8 +1843,9 @@ const waveNav = {
     // selection underneath the cursor (otherwise clicking 1P/2P fights with tilt switching).
     if ((menuMode === 'grip' || menuMode === 'difficulty') && airMouse?.enabled && airMouse.hoveredEl) return;
     const now = performance.now();
-    const ax = sample.accel[1];
-    const ay = -sample.accel[0];
+    const isHandheld = sample.coordinateFrame === 'right_up_front';
+    const ax = isHandheld ? sample.accel[0] : sample.accel[1];
+    const ay = isHandheld ? sample.accel[1] : -sample.accel[0];
     const az = sample.accel[2];
     const mag = Math.hypot(ax, ay, az);
     if (mag < 0.7 || mag > 1.45) return;

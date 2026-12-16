@@ -125,12 +125,12 @@ export class PersonalStrokeClassifier {
    */
   push(sample) {
     const now = sample.hostMs;
-    // StickS3 board -> racket frame: (y, -x, z)
-    const ax = sample.accel[1];
-    const ay = -sample.accel[0];
+    const isHandheld = sample.coordinateFrame === 'right_up_front';
+    const ax = isHandheld ? sample.accel[0] : sample.accel[1];
+    const ay = isHandheld ? sample.accel[1] : -sample.accel[0];
     const az = sample.accel[2];
-    const gx = sample.gyro[1];
-    const gy = -sample.gyro[0];
+    const gx = isHandheld ? sample.gyro[0] : sample.gyro[1];
+    const gy = isHandheld ? sample.gyro[1] : -sample.gyro[0];
     const gz = sample.gyro[2];
     const mag = Math.hypot(gx, gy, gz);
 
