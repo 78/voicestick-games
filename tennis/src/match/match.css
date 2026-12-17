@@ -1375,7 +1375,8 @@ body.menu-open .telemetry-card {
 /* ---- Enlarged Bottom-Left Broadcast Scoreboard (Readable from 2-3m) ---- */
 .hud-top {
   left: 28px;
-  bottom: 28px;
+  top: 24px;
+  bottom: auto;
 }
 
 .scoreboard-bar {
@@ -1777,7 +1778,8 @@ body.menu-open .telemetry-card {
   }
   .hud-top {
     left: 16px;
-    bottom: 16px;
+    top: 16px;
+    bottom: auto;
   }
   .sb-row { height: 42px; }
   .sb-name { min-width: 120px; font-size: 17px; padding: 0 12px; }
