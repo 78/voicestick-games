@@ -1,7 +1,6 @@
 import { VoiceStickMotionClient, DEFAULT_WS_URL, detectBrowserSupport } from './motion-sdk.js';
 import { AirMouseController } from './air-mouse.js';
 import { SixAxisTracker, TriadCalibrationWizard, SoundFX } from './game-shell.js';
-import { SecondaryButtonController } from './home-hold.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,6 +38,8 @@ const tuneInvX = $('tune-inv-x');
 const tuneInvY = $('tune-inv-y');
 const tuneLive = $('tune-live');
 const toastStack = $('lobby-toast-stack');
+const claimPill = $('lobby-claim-pill');
+const claimPillSub = $('lobby-claim-sub');
 
 // Hero Spotlight DOM
 const heroSpotlight = $('hero-spotlight');
@@ -84,7 +85,9 @@ let bridge = null;
 let lastGamesRenderKey = '';
 let activeCategory = 'all';
 let airMouseActive = false;
-let userReleased = false;
+let lobbyCaptureState = 'armed'; // 'armed' | 'active' | 'released'
+let claimedDeviceId = null;
+let claimedDeviceName = '';
 let suspendedByBackground = false;
 let blurSuspendTimer = null;
 let lobbySampleCount = 0;
@@ -170,38 +173,7 @@ const tracker = new SixAxisTracker();
 const airMouse = new AirMouseController({
   autoScroll: true,
   onClick: () => { sfx.chime(6); return true; },
-  onSecondary: () => {
-    sfx.tone({ freq: 520, duration: 0.08, gain: 0.1 });
-    if (closeAllPopovers()) return false;
-    handleBackNavigation();
-    airMouse.center();
-    return false;
-  },
-});
-
-const secondaryHold = new SecondaryButtonController({
-  holdMs: 800,
-  showDelayMs: 150,
-  icon: 'exit',
-  label: '继续按住交还系统语音',
-  subLabel: '松开取消',
-  doneLabel: '已交还系统语音输入',
-  onShortPress: () => {
-    sfx.tone({ freq: 520, duration: 0.08, gain: 0.1 });
-    if (closeAllPopovers()) return;
-    handleBackNavigation();
-    airMouse.center();
-  },
-  onHoldComplete: () => {
-    try {
-      bridge?.triggerHaptic({ intensity: 0.72, durationMs: 26, freqHz: 180, brake: 2, role: 'racket' });
-    } catch {}
-    sfx.tone({ freq: 360, duration: 0.11, gain: 0.11 });
-    userReleased = true;
-    suspendedByBackground = false;
-    setAirMouseMode(false, { persist: false });
-    showLobbyToast('已退出游戏模式', 'VoiceStick 已交还系统语音输入，点击顶栏可随时重新接管', 'info');
-  },
+  onSecondary: () => false,
 });
 
 const calibWizard = new TriadCalibrationWizard({
@@ -228,64 +200,144 @@ function closeAllPopovers() {
   return closed;
 }
 
-function setAirMouseMode(enable, { persist = true, silentSuspend = false } = {}) {
-  airMouseActive = Boolean(enable);
-  if (airMouseActive) {
-    suspendedByBackground = false;
-  } else {
-    secondaryHold.cancel();
-    if (!silentSuspend) {
-      suspendedByBackground = false;
+function syncCaptureUI() {
+  if (airMouseDot) {
+    airMouseDot.className = 'led ' + (
+      lobbyCaptureState === 'active' ? 'live' :
+      (lobbyCaptureState === 'armed' && !suspendedByBackground && bridge?.authorized && devices.length > 0 ? 'warn' : '')
+    );
+  }
+  if (airMouseText) {
+    if (lobbyCaptureState === 'active') {
+      airMouseText.textContent = claimedDeviceName ? `体感鼠标：${claimedDeviceName}` : '体感鼠标：开';
+    } else if (suspendedByBackground && lobbyCaptureState !== 'released') {
+      airMouseText.textContent = '体感鼠标：待机';
+    } else if (lobbyCaptureState === 'armed' && bridge?.authorized && devices.length > 0) {
+      airMouseText.textContent = '体感鼠标：待按主键';
+    } else {
+      airMouseText.textContent = '体感鼠标：关';
     }
   }
-  airMouse.setEnabled(airMouseActive);
-  if (airMouseActive) {
-    lastStickEventAt = performance.now();
-    setInputMode('stick');
-  } else if (!forcedStickMode) {
-    setInputMode('mouse');
+  if (btnAirMouse) {
+    btnAirMouse.classList.toggle('active', lobbyCaptureState === 'active');
   }
-  if (airMouseDot) airMouseDot.className = 'led ' + (airMouseActive ? 'live' : '');
-  if (airMouseText) {
-    airMouseText.textContent = airMouseActive
-      ? '体感鼠标：开'
-      : (suspendedByBackground ? '体感鼠标：待机' : '体感鼠标：关');
-  }
-  if (btnAirMouse) btnAirMouse.classList.toggle('active', airMouseActive);
-  if (persist) {
-    try { localStorage.setItem('voicestick_lobby_airmouse', airMouseActive ? '1' : '0'); } catch {}
-  }
-  if (bridge?.authorized) {
-    if (airMouseActive) {
-      if (devices.length > 0) {
-        bridge.assignRoles(['racket'], { racket: devices[0].id });
-      } else {
-        bridge.requestRoles(['racket'], { swingToJoin: false });
-      }
-    } else {
-      bridge.release();
+  if (claimPill) {
+    const showPill = Boolean(
+      lobbyCaptureState === 'armed' &&
+      !suspendedByBackground &&
+      !document.hidden &&
+      bridge?.authorized &&
+      devices.length > 0
+    );
+    claimPill.hidden = !showPill;
+    if (showPill && claimPillSub) {
+      claimPillSub.textContent = devices.length > 1
+        ? `已发现 ${devices.length} 台设备 · 按哪支捕获哪支`
+        : '捕获后短按侧键可随时退出';
     }
   }
   renderDevices();
 }
 
+function activateClaimedDevice(deviceId, deviceName = '', { sendAssign = false, toast = true } = {}) {
+  claimedDeviceId = deviceId;
+  claimedDeviceName = deviceName || devices.find((d) => String(d.id).toUpperCase() === String(deviceId).toUpperCase())?.name || '';
+  lobbyCaptureState = 'active';
+  suspendedByBackground = false;
+  airMouseActive = true;
+  airMouse.setEnabled(true);
+  lastStickEventAt = performance.now();
+  setInputMode('stick');
+  if (sendAssign && bridge?.authorized && deviceId) {
+    bridge.assignRoles(['racket'], { racket: deviceId });
+  }
+  syncCaptureUI();
+  if (toast) {
+    showLobbyToast(
+      `已捕获 ${claimedDeviceName || 'VoiceStick'}`,
+      '移动手柄选游戏，按主按键确认，短按侧键取消捕获',
+      'ok'
+    );
+  }
+}
+
+function armLobbyClaim({ toast = false } = {}) {
+  lobbyCaptureState = 'armed';
+  claimedDeviceId = null;
+  claimedDeviceName = '';
+  suspendedByBackground = false;
+  airMouseActive = false;
+  airMouse.setEnabled(false);
+  if (!forcedStickMode) setInputMode('mouse');
+  if (bridge?.authorized && !document.hidden) {
+    bridge.armClaim('racket');
+  }
+  syncCaptureUI();
+  if (toast) {
+    showLobbyToast(
+      '等待捕获手柄',
+      devices.length > 1 ? '按一下你想用的那支手柄主按键即可捕获光标' : '按一下手柄主按键即可捕获光标',
+      'info'
+    );
+  }
+}
+
+function exitCaptureToVoice({ toast = false, silentSuspend = false } = {}) {
+  if (!silentSuspend) {
+    lobbyCaptureState = 'released';
+    suspendedByBackground = false;
+  } else {
+    suspendedByBackground = true;
+    if (lobbyCaptureState === 'active') {
+      lobbyCaptureState = 'armed';
+    }
+  }
+  claimedDeviceId = null;
+  claimedDeviceName = '';
+  airMouseActive = false;
+  airMouse.setEnabled(false);
+  if (!forcedStickMode) setInputMode('mouse');
+  if (bridge?.authorized) {
+    bridge.release();
+  }
+  syncCaptureUI();
+  if (toast) {
+    showLobbyToast(
+      '已取消捕获',
+      'VoiceStick 已交还系统语音输入，按主键说话或调手势菜单不再被捕获',
+      'info'
+    );
+  }
+}
+
+function setAirMouseMode(enable) {
+  if (enable) {
+    const target = claimedDeviceId || devices[0]?.id;
+    if (target) {
+      activateClaimedDevice(target, '', { sendAssign: true, toast: false });
+    } else {
+      armLobbyClaim({ toast: false });
+    }
+  } else {
+    exitCaptureToVoice({ toast: false });
+  }
+}
+
 function suspendAirMouseForBackground() {
   clearTimeout(blurSuspendTimer);
   blurSuspendTimer = null;
-  secondaryHold.cancel();
-  if (!airMouseActive) return;
-  suspendedByBackground = true;
-  setAirMouseMode(false, { persist: false, silentSuspend: true });
+  if (lobbyCaptureState === 'released') return;
+  if (suspendedByBackground && !airMouseActive) return;
+  exitCaptureToVoice({ toast: false, silentSuspend: true });
 }
 
 function resumeAirMouseOnForeground() {
   clearTimeout(blurSuspendTimer);
   blurSuspendTimer = null;
-  if (document.hidden || userReleased) return;
+  if (document.hidden || lobbyCaptureState === 'released') return;
   if (!bridge?.authorized) return;
-  if (suspendedByBackground || !airMouseActive) {
-    suspendedByBackground = false;
-    setAirMouseMode(true, { persist: false });
+  if (suspendedByBackground || lobbyCaptureState === 'armed') {
+    armLobbyClaim({ toast: false });
   }
 }
 
@@ -303,7 +355,7 @@ window.addEventListener('blur', () => {
     if (!document.hasFocus() || document.hidden) {
       suspendAirMouseForBackground();
     }
-  }, 220);
+  }, 200);
 });
 
 window.addEventListener('focus', () => {
@@ -311,26 +363,20 @@ window.addEventListener('focus', () => {
 });
 
 window.addEventListener('pagehide', () => {
-  secondaryHold.cancel();
   try { bridge?.release(); } catch {}
 });
 
 window.addEventListener('beforeunload', () => {
-  secondaryHold.cancel();
   try { bridge?.release(); } catch {}
 });
 
 btnAirMouse?.addEventListener('click', () => {
   sfx.ensure();
-  const next = !airMouseActive;
-  userReleased = !next;
-  suspendedByBackground = false;
-  setAirMouseMode(next);
-  showLobbyToast(
-    airMouseActive ? '体感鼠标已开启' : '体感鼠标已关闭',
-    airMouseActive ? '手腕指向选游戏，语音键确认，短按侧键回中，长按侧键交还语音' : 'VoiceStick 已交还系统语音输入',
-    airMouseActive ? 'ok' : 'info'
-  );
+  if (lobbyCaptureState === 'released') {
+    armLobbyClaim({ toast: true });
+  } else {
+    exitCaptureToVoice({ toast: true });
+  }
 });
 
 btnLobbyCalib?.addEventListener('click', () => {
@@ -1208,11 +1254,13 @@ function renderDevices() {
   }
 
   deviceTitle.textContent = `已检测到 ${devices.length} 台 6 轴设备就绪`;
-  deviceDesc.textContent = airMouseActive
-    ? '体感鼠标已接管：手腕控制光标，语音键确认，短按侧键返回或回中，长按侧键交还语音输入。'
-    : (suspendedByBackground
-        ? '页面在后台已自动交还系统语音输入；切回本页将自动恢复体感鼠标。'
-        : '当前设备已交还系统语音输入；点击顶栏「体感鼠标」可重新启用隔空选游戏。');
+  deviceDesc.textContent = lobbyCaptureState === 'active'
+    ? `当前由 ${claimedDeviceName || 'VoiceStick'} 控制光标：按主按键确认，短按侧键立刻取消捕获。`
+    : (lobbyCaptureState === 'armed' && !suspendedByBackground
+        ? '按一下任意 6 轴手柄主按键即可捕获该手柄控制光标；短按侧键随时退出。'
+        : (suspendedByBackground
+            ? '页面在后台已自动交还系统语音输入；切回本页后按手柄主按键即可重新捕获。'
+            : '当前已交还系统语音输入；点击顶栏「体感鼠标」可重新等待按键捕获。'));
 
   for (const dev of devices) {
     const chip = document.createElement('span');
@@ -1304,7 +1352,9 @@ async function boot() {
   renderGames();
 
   const wsUrl = urlParams.get('ws') || catalog.wsUrl || DEFAULT_WS_URL;
-  userReleased = urlParams.get('remote') === '0';
+  lobbyCaptureState = urlParams.get('remote') === '0' ? 'released' : 'armed';
+  claimedDeviceId = null;
+  claimedDeviceName = '';
   suspendedByBackground = false;
 
   bridge = new VoiceStickMotionClient({
@@ -1315,37 +1365,56 @@ async function boot() {
     onStatus(state, label) {
       if (state === 'disconnected' || state === 'auth_denied' || state === 'superseded') {
         devices = [];
-        secondaryHold.cancel();
+        claimedDeviceId = null;
+        claimedDeviceName = '';
+        airMouseActive = false;
+        airMouse.setEnabled(false);
+        if (lobbyCaptureState === 'active') {
+          lobbyCaptureState = 'armed';
+        }
       }
       setStatus(state, label);
-      renderDevices();
+      syncCaptureUI();
       renderGames();
       if (heroGames.length > 0) selectHeroSlide(heroIndex, { immediate: true });
     },
     onWelcome() {
-      if (!userReleased) {
+      if (lobbyCaptureState !== 'released') {
         if (!document.hidden) {
-          suspendedByBackground = false;
-          setAirMouseMode(true, { persist: false });
+          armLobbyClaim({ toast: false });
         } else {
           suspendedByBackground = true;
-          renderDevices();
+          syncCaptureUI();
         }
+      } else {
+        syncCaptureUI();
       }
+    },
+    onClaimed(msg) {
+      sfx.ensure();
+      sfx.chime(6);
+      activateClaimedDevice(msg.deviceId, msg.deviceName || '', { sendAssign: false, toast: true });
     },
     onRoster(roster) {
       devices = Array.isArray(roster.devices) ? roster.devices : [];
-      if (!userReleased && !suspendedByBackground && !document.hidden && !airMouseActive && devices.length > 0) {
-        setAirMouseMode(true, { persist: false });
-      } else if (airMouseActive && devices.length > 0 && !roster.assignments?.racket) {
-        bridge.assignRoles(['racket'], { racket: devices[0].id });
+      if (lobbyCaptureState === 'active' && claimedDeviceId) {
+        const stillPresent = devices.some((d) => String(d.id).toUpperCase() === String(claimedDeviceId).toUpperCase());
+        if (!stillPresent) {
+          if (!document.hidden) armLobbyClaim({ toast: false });
+          else exitCaptureToVoice({ toast: false, silentSuspend: true });
+        } else if (!roster.assignments?.racket) {
+          bridge.assignRoles(['racket'], { racket: claimedDeviceId });
+        }
       }
       setStatus('connected', '已连接');
-      renderDevices();
+      syncCaptureUI();
       renderGames();
       if (heroGames.length > 0) selectHeroSlide(heroIndex, { immediate: true });
     },
     onSample(sample) {
+      if (claimedDeviceId && String(sample.deviceId || '').toUpperCase() !== String(claimedDeviceId).toUpperCase()) {
+        return;
+      }
       lastStickEventAt = performance.now();
       setInputMode('stick');
       tracker.update(sample);
@@ -1383,19 +1452,22 @@ async function boot() {
       setInputMode('stick');
       sfx.ensure();
       if (calibWizard.open) {
-        secondaryHold.cancel();
         if (msg.action === 'down') {
           if (msg.button === 'primary') { calibWizard.advanceStep(tracker); return; }
           if (msg.button === 'secondary') { calibWizard.hide(); return; }
         }
         return;
       }
-      if (!airMouseActive) {
-        secondaryHold.cancel();
-        return;
-      }
+      if (!airMouseActive) return;
       if (msg.button === 'secondary') {
-        secondaryHold.handleButton(msg.action, msg);
+        if (msg.action === 'down') {
+          if (closeAllPopovers()) {
+            sfx.tone({ freq: 520, duration: 0.08, gain: 0.1 });
+            return;
+          }
+          sfx.tone({ freq: 380, duration: 0.09, gain: 0.1 });
+          exitCaptureToVoice({ toast: true });
+        }
         return;
       }
       airMouse.pushButton(msg);

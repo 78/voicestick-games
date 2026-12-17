@@ -62,6 +62,7 @@ export class VoiceStickMotionClient {
     onSample,
     onButton,
     onIdentify,
+    onClaimed,
   } = {}) {
     this.wsUrl = wsUrl;
     this.passive = passive;
@@ -75,6 +76,7 @@ export class VoiceStickMotionClient {
     this.onSample = onSample;
     this.onButton = onButton;
     this.onIdentify = onIdentify;
+    this.onClaimed = onClaimed;
 
     this.ws = null;
     this.connected = false;
@@ -141,6 +143,9 @@ export class VoiceStickMotionClient {
             this.onButton?.(msg);
           } else if (msg.type === 'identify' && msg.deviceId) {
             this.onIdentify?.(msg.deviceId);
+          } else if (msg.type === 'claimed' && msg.deviceId) {
+            this.passive = false;
+            this.onClaimed?.(msg);
           }
         } catch {
           // ignore malformed frames
@@ -195,6 +200,11 @@ export class VoiceStickMotionClient {
     this.desiredRoles = [...roles];
     this.swingToJoin = false;
     this.sendJSON({ roles, assignments });
+  }
+
+  armClaim(role = 'racket') {
+    this.passive = true;
+    this.sendJSON({ action: 'arm_claim', role });
   }
 
   release() {

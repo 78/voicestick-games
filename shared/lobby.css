@@ -1565,3 +1565,77 @@ html[data-input='stick'] .cell.is-playable .card__cta {
   font-size: var(--fs-label);
   color: var(--text-2);
 }
+
+/* ==========================================================================
+   Press-to-Claim Floating Prompt Pill (Multi-Device Safe)
+   ========================================================================== */
+
+.lobby-claim-pill {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--safe-y) + 1.25rem);
+  transform: translateX(-50%);
+  z-index: 75;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.35rem;
+  border-radius: var(--r-pill);
+  background: rgba(11, 17, 29, 0.92);
+  border: 1px solid rgba(56, 232, 255, 0.38);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  pointer-events: none;
+  white-space: nowrap;
+  animation: panel-in var(--t-base) var(--ease);
+}
+
+.lobby-claim-pill[hidden] {
+  display: none !important;
+}
+
+.claim-pill-dot {
+  width: 0.5625rem;
+  height: 0.5625rem;
+  border-radius: 50%;
+  background: #38e8ff;
+  box-shadow: 0 0 0 0 rgba(56, 232, 255, 0.7);
+  animation: claim-pulse 1.8s ease-out infinite;
+  flex: none;
+}
+
+.claim-pill-main {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-1);
+}
+
+.claim-pill-sub {
+  font-size: var(--fs-label);
+  font-weight: 500;
+  color: var(--text-2);
+  padding-left: 0.625rem;
+  border-left: 1px solid var(--line-2);
+}
+
+@keyframes claim-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(56, 232, 255, 0.7); }
+  70% { box-shadow: 0 0 0 9px rgba(56, 232, 255, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(56, 232, 255, 0); }
+}
+
+@media (max-width: 639px) {
+  .lobby-claim-pill {
+    flex-direction: column;
+    gap: 0.25rem;
+    border-radius: var(--r-md);
+    white-space: normal;
+    text-align: center;
+    max-width: calc(100vw - 2rem);
+  }
+  .claim-pill-sub {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
