@@ -48,7 +48,7 @@ function bandedDTW(a, b, band = 5) {
 }
 
 const SWING_THRESH_STORAGE_KEY = 'voicestick_tennis_swing_thresh_v1';
-export const DEFAULT_SWING_THRESH_DPS = 380;
+export const DEFAULT_SWING_THRESH_DPS = 500;
 
 export class PersonalStrokeClassifier {
   constructor() {
@@ -56,8 +56,8 @@ export class PersonalStrokeClassifier {
     this.buffer = []; // rolling ~0.65 s buffer of racket-axis samples
     this.maxBuffer = 65;
 
-    // User-adjustable swing trigger threshold (220..600 deg/s, persisted in localStorage)
-    this.triggerThreshDps = this._loadSavedThreshold();
+    // Fixed fitness-oriented swing trigger threshold (500 deg/s)
+    this.triggerThreshDps = DEFAULT_SWING_THRESH_DPS;
 
     // Swing trigger state machine (fast reversal-aware response ~40ms after peak!)
     this.state = 'idle'; // 'idle' | 'tracking_peak' | 'cooldown'

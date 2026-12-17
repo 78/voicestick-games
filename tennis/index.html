@@ -38,7 +38,7 @@
         </div>
       </div>
       <button class="score-menu-btn" id="btn-menu" type="button" title="菜单 (侧键 / 返回 / Esc)" aria-label="打开菜单">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
           <line x1="4" y1="7" x2="20" y2="7"></line>
           <line x1="4" y1="12" x2="20" y2="12"></line>
           <line x1="4" y1="17" x2="20" y2="17"></line>
@@ -60,12 +60,12 @@
     <button class="ws-alert-btn" id="ws-alert-retry" type="button">立即重连</button>
   </div>
 
-  <!-- Unified Left Sidebar Drawer (Grip / Difficulty / Pause) -->
+  <!-- Centered Switch-Style Menu Overlay (Mode / Difficulty / Pause) -->
   <div class="sidebar-overlay vs-overlay" id="sidebar-overlay">
     <div class="sidebar-scrim" id="sidebar-scrim"></div>
     <aside class="sidebar-drawer" id="game-sidebar" role="dialog" aria-label="网球游戏菜单">
       <div class="sidebar-header">
-        <h1 class="sidebar-title" id="grip-title">网球对战准备</h1>
+        <h1 class="sidebar-title" id="grip-title">选择对战模式</h1>
         <div class="sidebar-status-line" id="grip-status">
           <span class="status-dot" id="sidebar-status-dot"></span>
           <span class="status-text" id="sidebar-status-text">正在连接本机 VoiceStick…</span>
@@ -73,30 +73,26 @@
       </div>
 
       <div class="sidebar-body" id="sidebar-body">
-        <!-- View 1: Mode & Grip Setup -->
+        <!-- View 1: Mode Setup (2 Giant Centered Cards: 1P / 2P) -->
         <section class="sidebar-view" id="stage-grip">
-          <div class="sidebar-section">
-            <div class="sidebar-section-label">对战模式</div>
-            <div class="mode-toggle-group" id="mode-toggle-group" role="tablist" aria-label="对战模式">
-              <button class="mode-toggle-btn active" data-mode="1p" data-nav-item data-nav-group="mode" role="tab" aria-selected="true" type="button">
-                <span class="mode-card-tag">1P</span>
-                <span class="mode-card-name">单人 vs AI</span>
-                <span class="mode-card-meta">独立挑战电脑对手</span>
-              </button>
-              <button class="mode-toggle-btn" data-mode="2p" data-nav-item data-nav-group="mode" role="tab" aria-selected="false" type="button">
-                <span class="mode-card-tag">2P</span>
-                <span class="mode-card-name">双人分屏</span>
-                <span class="mode-card-meta">1P / 2P 同屏对战</span>
-              </button>
-            </div>
+          <div class="mode-toggle-group" id="mode-toggle-group" role="tablist" aria-label="对战模式">
+            <button class="mode-toggle-btn active" data-mode="1p" data-nav-item data-nav-group="mode" role="tab" aria-selected="true" type="button">
+              <span class="mode-card-tag">1P</span>
+              <span class="mode-card-name">单人挑战</span>
+              <span class="mode-card-meta">单手持拍 · 对战电脑对手</span>
+            </button>
+            <button class="mode-toggle-btn" data-mode="2p" data-nav-item data-nav-group="mode" role="tab" aria-selected="false" type="button">
+              <span class="mode-card-tag">2P</span>
+              <span class="mode-card-name">双人分屏</span>
+              <span class="mode-card-meta">1P / 2P 同屏双人对决</span>
+            </button>
           </div>
 
-          <div class="sidebar-section" id="p2-bind-panel" hidden>
-            <div class="sidebar-section-label" id="bind-panel-label">手柄状态</div>
+          <div class="sidebar-section p2-bind-wrap" id="p2-bind-panel" hidden>
             <div class="p2-bind-list">
               <div class="p2-bind-row p1">
                 <div class="p2-row-head">
-                  <span class="p2-row-tag p1" id="p1-row-tag">1P</span>
+                  <span class="p2-row-tag p1" id="p1-row-tag">1P · 左屏</span>
                   <span class="sensor-dot" id="p1-bind-dot"></span>
                 </div>
                 <div class="p2-row-dev" id="p1-bind-text">等待 1P VoiceStick…</div>
@@ -106,91 +102,39 @@
                   <span class="p2-row-tag p2">2P · 右屏</span>
                   <span class="sensor-dot" id="p2-bind-dot"></span>
                 </div>
-                <div class="p2-row-dev" id="p2-bind-text">等待 2P VoiceStick…</div>
+                <div class="p2-row-dev" id="p2-bind-text">请 2P 按一下手柄主按键绑定</div>
               </div>
             </div>
           </div>
 
-          <div class="sidebar-section rules-note" id="rules-note">
-            <div class="sidebar-section-label">规则</div>
-            <ul class="rules-list">
-              <li>先得 <strong>4 分</strong>赢一局，3:3 时下一分直接决胜</li>
-              <li>先赢 <strong>3 局</strong>赢下比赛</li>
-              <li>发球：按语音键抛球，再挥拍击球</li>
-            </ul>
-          </div>
-
           <div class="grip-hints" id="grip-hints">
-            <div class="grip-hint-line"><strong>左右倾斜</strong> 切换模式 · <strong>语音键</strong> 确认下一步 · <strong>侧键</strong> 返回大厅</div>
+            <div class="grip-hint-line"><strong>左右指选 / 倾斜</strong> 切换 · <strong>主按键</strong> 进入 · <strong>侧键</strong> 返回大厅</div>
           </div>
         </section>
 
-        <!-- View 2: Difficulty & Swing Sensitivity -->
+        <!-- View 2: Difficulty Setup (2 Giant Centered Cards: 公开赛 / 大师赛) -->
         <section class="sidebar-view" id="stage-difficulty" hidden>
-          <div class="sidebar-section">
-            <div class="sidebar-section-label">对手难度</div>
-            <div class="diff-list" id="diff-cards">
-              <button class="diff-row" data-diff="casual" data-nav-item type="button">
-                <div class="diff-row-main">
-                  <span class="diff-row-name">简单</span>
-                  <span class="diff-row-code">EASY</span>
-                </div>
-                <div class="diff-row-desc">节奏轻松 · 适合热身熟悉挥拍</div>
-              </button>
-              <button class="diff-row selected" data-diff="pro" data-nav-item type="button">
-                <div class="diff-row-main">
-                  <span class="diff-row-name">中等</span>
-                  <span class="diff-row-code rec">推荐</span>
-                </div>
-                <div class="diff-row-desc">攻防均衡 · 真实对抗节奏</div>
-              </button>
-              <button class="diff-row" data-diff="ace" data-nav-item type="button">
-                <div class="diff-row-main">
-                  <span class="diff-row-name">困难</span>
-                  <span class="diff-row-code">HARD</span>
-                </div>
-                <div class="diff-row-desc">职业水准 · 极速大角度回球</div>
-              </button>
-            </div>
-          </div>
-
-          <div class="sidebar-section" data-sens-group>
-            <div class="sens-head">
-              <span class="sidebar-section-label inline">挥拍力度</span>
-              <strong class="swing-sens-val" data-sens-val>380 °/s</strong>
-            </div>
-            <div class="swing-sens-presets">
-              <button class="swing-sens-btn" data-thresh="260" data-nav-item data-nav-group="sens-diff" type="button">轻挥 260</button>
-              <button class="swing-sens-btn active" data-thresh="380" data-nav-item data-nav-group="sens-diff" type="button">标准 380</button>
-              <button class="swing-sens-btn" data-thresh="500" data-nav-item data-nav-group="sens-diff" type="button">大力 500</button>
-            </div>
-            <input class="swing-sens-slider" data-sens-slider data-nav-item type="range" min="220" max="600" step="10" value="380" aria-label="挥拍触发阈值" />
+          <div class="diff-list" id="diff-cards">
+            <button class="diff-row selected" data-diff="pro" data-nav-item type="button">
+              <span class="diff-card-code">OPEN</span>
+              <span class="diff-row-name">公开赛</span>
+              <span class="diff-row-desc">攻防均衡 · 酣畅对拉热身</span>
+            </button>
+            <button class="diff-row" data-diff="ace" data-nav-item type="button">
+              <span class="diff-card-code master">MASTER</span>
+              <span class="diff-row-name">大师赛</span>
+              <span class="diff-row-desc">极速大角度 · 职业高强度对抗</span>
+            </button>
           </div>
 
           <div class="grip-hints" id="diff-hints">
-            <div class="grip-hint-line"><strong>左右倾斜</strong> 切换难度 · <strong>语音键</strong> 开始 · <strong>短按侧键</strong> 返回 · <strong>长按侧键</strong> 大厅</div>
+            <div class="grip-hint-line"><strong>左右指选 / 倾斜</strong> 选难度 · <strong>主按键</strong> 开赛 · <strong>短按侧键</strong> 返回 · <strong>长按侧键</strong> 大厅</div>
           </div>
         </section>
 
-        <!-- View 3: In-Game Pause Menu -->
+        <!-- View 3: Centered Big Pause Menu -->
         <section class="sidebar-view" id="stage-pause" hidden>
-          <div class="sidebar-section">
-            <div class="sidebar-section-label">比赛操作</div>
-            <div class="pause-menu-list" id="pause-menu-list"></div>
-          </div>
-
-          <div class="sidebar-section" data-sens-group>
-            <div class="sens-head">
-              <span class="sidebar-section-label inline">挥拍灵敏度</span>
-              <strong class="swing-sens-val" data-sens-val>380 °/s</strong>
-            </div>
-            <div class="swing-sens-presets">
-              <button class="swing-sens-btn" data-thresh="260" data-nav-item data-nav-group="sens-pause" type="button">轻挥 260</button>
-              <button class="swing-sens-btn active" data-thresh="380" data-nav-item data-nav-group="sens-pause" type="button">标准 380</button>
-              <button class="swing-sens-btn" data-thresh="500" data-nav-item data-nav-group="sens-pause" type="button">大力 500</button>
-            </div>
-            <input class="swing-sens-slider" data-sens-slider data-nav-item type="range" min="220" max="600" step="10" value="380" aria-label="挥拍触发阈值" />
-          </div>
+          <div class="pause-menu-list" id="pause-menu-list"></div>
 
           <div class="grip-hints" id="pause-hints">
             <div class="grip-hint-line"><strong>短按侧键</strong> 继续比赛 · <strong>长按侧键</strong> 返回大厅</div>

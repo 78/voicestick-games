@@ -134,22 +134,19 @@ window.addEventListener('beforeunload', () => {
 
 // Difficulty presets: clear 3-tier ladder from fun rallies -> club match -> Grand Slam Boss!
 const DIFFICULTY = {
-  casual: {
-    aiSpeed: 5.2, aiReach: 1.40, aiReact: 0.17, aiErrorRate: 0.03, aiStretchError: 0.06,
-    aiFlightMin: 1.36, aiFlightMax: 1.62, aiServeScale: 0.76, aiSpread: 3.0,
-    aiLobChance: 0.30, aiShortChance: 0.30, aiShortFlight: 1.36, aiPace: 0.64, label: '简单',
-  },
   pro: {
     aiSpeed: 7.2, aiReach: 1.68, aiReact: 0.07, aiErrorRate: 0.025, aiStretchError: 0.10,
     aiFlightMin: 0.94, aiFlightMax: 1.12, aiServeScale: 0.70, aiSpread: 3.45,
-    aiLobChance: 0.20, aiShortChance: 0.22, aiShortFlight: 1.14, aiPace: 0.86, label: '中等',
+    aiLobChance: 0.20, aiShortChance: 0.22, aiShortFlight: 1.14, aiPace: 0.86, label: '公开赛',
   },
   ace: {
     aiSpeed: 7.9, aiReach: 1.82, aiReact: 0.06, aiErrorRate: 0.04, aiStretchError: 0.16,
     aiFlightMin: 0.76, aiFlightMax: 0.94, aiServeScale: 0.76, aiSpread: 3.55,
-    aiLobChance: 0.12, aiShortChance: 0.14, aiShortFlight: 1.06, aiPace: 0.96, label: '困难',
+    aiLobChance: 0.12, aiShortChance: 0.14, aiShortFlight: 1.06, aiPace: 0.96, label: '大师赛',
   },
 };
+
+const FIXED_SWING_THRESH_DPS = 500;
 
 const POINT_LABELS = ['0', '15', '30', '40', 'AD'];
 // Short-format rules: first to 4 points wins a game (no advantage; at 3:3 the next point decides),
@@ -1229,13 +1226,12 @@ function stepMatch(dt) {
 
 // ==================== UNIFIED LEFT SIDEBAR MENU & 3-INPUT NAVIGATION ====================
 
-const DIFF_ORDER = ['casual', 'pro', 'ace'];
+const DIFF_ORDER = ['pro', 'ace'];
 const PAUSE_ITEMS = [
-  { id: 'resume', label: '继续比赛', primary: true },
-  { id: 'difficulty', label: '调整对手难度' },
-  { id: 'grip', label: '切换模式 / 握姿' },
-  { id: 'restart', label: '重新开局' },
-  { id: 'lobby', label: '返回游戏大厅' },
+  { id: 'resume', label: '继续比赛', sub: '回到当前回合', primary: true },
+  { id: 'restart', label: '重新开局', sub: '比分清零重来' },
+  { id: 'difficulty', label: '切换难度', sub: '公开赛 / 大师赛' },
+  { id: 'lobby', label: '返回大厅', sub: '退出本场网球' },
 ];
 
 let airMouseTracker = null;
@@ -1384,10 +1380,10 @@ function sameId(a, b) {
 function getPauseItems() {
   if (game.mode === '2p') {
     return [
-      { id: 'resume', label: '继续双人对战', primary: true },
-      { id: 'grip', label: '切换模式 / 握姿' },
-      { id: 'restart', label: '重新开局' },
-      { id: 'lobby', label: '返回游戏大厅' },
+      { id: 'resume', label: '继续双人对战', sub: '回到当前回合', primary: true },
+      { id: 'restart', label: '重新开局', sub: '比分清零重来' },
+      { id: 'grip', label: '切换模式', sub: '1P 单人 / 2P 分屏' },
+      { id: 'lobby', label: '返回大厅', sub: '退出本场网球' },
     ];
   }
   return PAUSE_ITEMS;
@@ -1651,13 +1647,13 @@ function updateSidebarHeader() {
   const is2P = game.mode === '2p';
   if (menuMode === 'grip') {
     if (gripKickerEl) gripKickerEl.textContent = is2P ? '2P SPLIT-SCREEN · 双人分屏' : 'STEP 1 / 2 · 对战准备';
-    if (gripTitleEl) gripTitleEl.textContent = is2P ? '双人分屏对战' : '网球对战准备';
+    if (gripTitleEl) gripTitleEl.textContent = is2P ? '双人分屏对战' : '选择对战模式';
   } else if (menuMode === 'difficulty') {
-    if (gripKickerEl) gripKickerEl.textContent = 'STEP 2 / 2 · 单人难度';
-    if (gripTitleEl) gripTitleEl.textContent = '选择对手难度';
+    if (gripKickerEl) gripKickerEl.textContent = 'STEP 2 / 2 · 选择赛制';
+    if (gripTitleEl) gripTitleEl.textContent = '选择赛事难度';
   } else if (menuMode === 'pause') {
     if (gripKickerEl) gripKickerEl.textContent = is2P ? '2P MATCH PAUSED' : 'MATCH PAUSED';
-    if (gripTitleEl) gripTitleEl.textContent = '比赛菜单';
+    if (gripTitleEl) gripTitleEl.textContent = game.matchOver ? '比赛结束' : '比赛已暂停';
   }
 }
 
@@ -1856,19 +1852,33 @@ function renderPauseMenu() {
   if (!pauseMenuListEl) return;
   const items = getPauseItems();
   pauseMenuListEl.innerHTML = '';
-  items.forEach((item) => {
+  const primaryItem = items.find((i) => i.primary);
+  const secondaryItems = items.filter((i) => !i.primary);
+
+  if (primaryItem) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.setAttribute('data-nav-item', '');
-    btn.className = item.primary ? 'sidebar-primary-btn vs-primary-btn' : 'sidebar-list-btn';
-    btn.innerHTML = item.primary
-      ? `<span>${item.label}</span><span class="btn-arrow">▶</span>`
-      : `<span>${item.label}</span>`;
-    btn.addEventListener('click', () => {
-      activatePauseItem(item.id);
-    });
+    btn.className = 'sidebar-primary-btn vs-primary-btn pause-hero-btn';
+    btn.innerHTML = `<span class="pause-btn-title">${primaryItem.label}</span><span class="pause-btn-sub">${primaryItem.sub || ''}</span>`;
+    btn.addEventListener('click', () => activatePauseItem(primaryItem.id));
     pauseMenuListEl.appendChild(btn);
-  });
+  }
+
+  if (secondaryItems.length) {
+    const row = document.createElement('div');
+    row.className = 'pause-secondary-grid';
+    secondaryItems.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('data-nav-item', '');
+      btn.className = `sidebar-list-btn pause-card-btn${item.id === 'lobby' ? ' is-exit' : ''}`;
+      btn.innerHTML = `<span class="pause-btn-title">${item.label}</span><span class="pause-btn-sub">${item.sub || ''}</span>`;
+      btn.addEventListener('click', () => activatePauseItem(item.id));
+      row.appendChild(btn);
+    });
+    pauseMenuListEl.appendChild(row);
+  }
 }
 
 function renderRemoteMenu(preserveFocus = false) {
@@ -2555,8 +2565,16 @@ modeToggleGroup?.addEventListener('click', (e) => {
   const btn = e.target.closest('.mode-toggle-btn[data-mode]');
   if (!btn) return;
   sfx.ensure();
-  setMatchMode(btn.dataset.mode, true);
+  const nextMode = btn.dataset.mode;
+  const wasSameMode = game.mode === nextMode;
+  setMatchMode(nextMode, true);
   sidebarNav.focusElement(btn, false);
+  // Single-click Switch flow: 1P proceeds immediately to difficulty; 2P starts once both sticks are ready
+  if (nextMode === '1p') {
+    confirmGripAndProceed();
+  } else if (wasSameMode || (game.streamingLive && game.p2StreamingLive)) {
+    confirmGripAndProceed();
+  }
 });
 
 btnGripConfirm?.addEventListener('click', () => {
@@ -2572,12 +2590,9 @@ diffCardsEl?.addEventListener('click', (e) => {
   const card = e.target.closest('.diff-row');
   if (!card) return;
   sfx.ensure();
-  if (card.classList.contains('selected')) {
-    startMatchWithDifficulty();
-    return;
-  }
   setDifficulty(card.dataset.diff, false);
   sidebarNav.focusElement(card, false);
+  startMatchWithDifficulty();
 });
 
 btnDiffStart?.addEventListener('click', () => {
@@ -2589,34 +2604,8 @@ btnDiffBack?.addEventListener('click', () => {
   openMenu('grip');
 });
 
-function syncSwingThresholdUI(dps) {
-  const val = classifier.setTriggerThreshold(dps);
-  classifierP2.setTriggerThreshold(val);
-  document.querySelectorAll('[data-sens-val]').forEach((el) => {
-    el.textContent = `${val} °/s`;
-  });
-  document.querySelectorAll('[data-sens-slider]').forEach((slider) => {
-    slider.value = String(val);
-  });
-  document.querySelectorAll('.swing-sens-btn').forEach((btn) => {
-    btn.classList.toggle('active', Number(btn.dataset.thresh) === val);
-  });
-}
-
-document.querySelectorAll('.swing-sens-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    sfx.ensure();
-    syncSwingThresholdUI(Number(btn.dataset.thresh));
-  });
-});
-
-document.querySelectorAll('[data-sens-slider]').forEach((slider) => {
-  slider.addEventListener('input', () => {
-    syncSwingThresholdUI(Number(slider.value));
-  });
-});
-
-syncSwingThresholdUI(classifier.getTriggerThreshold());
+classifier.setTriggerThreshold(FIXED_SWING_THRESH_DPS);
+classifierP2.setTriggerThreshold(FIXED_SWING_THRESH_DPS);
 
 const ICON_VOL_ON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
 const ICON_VOL_OFF = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>';
