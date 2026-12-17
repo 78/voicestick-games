@@ -232,9 +232,10 @@ function syncCaptureUI() {
     );
     claimPill.hidden = !showPill;
     if (showPill && claimPillSub) {
+      const nativeShell = Boolean(window.__voicestickNativeShell);
       claimPillSub.textContent = devices.length > 1
-        ? `已发现 ${devices.length} 台设备 · 按哪支捕获哪支`
-        : '捕获后短按侧键可随时退出';
+        ? (nativeShell ? `已发现 ${devices.length} 台设备 · 按哪支捕获哪支 · 短按侧键退出` : `已发现 ${devices.length} 台设备 · 按哪支捕获哪支`)
+        : (nativeShell ? '捕获后移动选游戏 · 短按侧键直接退出大厅' : '捕获后短按侧键可随时退出');
     }
   }
   renderDevices();
@@ -254,9 +255,10 @@ function activateClaimedDevice(deviceId, deviceName = '', { sendAssign = false, 
   }
   syncCaptureUI();
   if (toast) {
+    const nativeShell = Boolean(window.__voicestickNativeShell);
     showLobbyToast(
       `已捕获 ${claimedDeviceName || 'VoiceStick'}`,
-      '移动手柄选游戏，按主按键确认，短按侧键取消捕获',
+      nativeShell ? '移动手柄选游戏，按主按键确认，短按侧键退出大厅' : '移动手柄选游戏，按主按键确认，短按侧键取消捕获',
       'ok'
     );
   }
@@ -1490,7 +1492,11 @@ async function boot() {
             return;
           }
           sfx.tone({ freq: 380, duration: 0.09, gain: 0.1 });
-          exitCaptureToVoice({ toast: true });
+          if (window.__voicestickNativeShell && typeof window.voicestickCloseGameWindow === 'function') {
+            window.voicestickCloseGameWindow();
+          } else {
+            exitCaptureToVoice({ toast: true });
+          }
         }
         return;
       }
