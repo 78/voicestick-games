@@ -5,6 +5,7 @@ import { PersonalStrokeClassifier, STROKE_META } from './classifier.js';
 import { TennisSFX } from './sfx.js';
 import { MotionBridgeClient, RacketPoseTracker } from '../imu.js';
 import { detectBrowserSupport } from '../../../shared/motion-sdk.js';
+import { SecondaryButtonController } from '../../../shared/home-hold.js';
 
 const params = new URLSearchParams(window.location.search);
 const WS_URL = params.get('ws') || 'ws://127.0.0.1:47892';
@@ -1261,6 +1262,103 @@ let lastRosterInfo = { busy: false, assignments: {}, streaming: [], unavailable:
 let lastRosterSig = '';
 let connectWaitSince = 0;
 let lastBridgeLabel = '正在连接本机 VoiceStick…';
+let suspendedByBackground = false;
+let blurSuspendTimer = null;
+let activeSecondaryDeviceId = null;
+
+const secondaryHold = new SecondaryButtonController({
+  holdMs: 800,
+  showDelayMs: 150,
+  icon: 'home',
+  label: '继续按住返回游戏大厅',
+  subLabel: '松开取消',
+  doneLabel: '正在返回游戏大厅…',
+  onShortPress: (meta) => {
+    activeSecondaryDeviceId = null;
+    if (menuMode !== null) {
+      waveNav.pushButton('secondary');
+      return;
+    }
+    const now = performance.now();
+    if (meta?.isP2Btn) {
+      if (now - game.lastButtonMsP2 < 240) return;
+      game.lastButtonMsP2 = now;
+    } else {
+      if (now - game.lastButtonMs < 240) return;
+      game.lastButtonMs = now;
+    }
+    openMenu('pause');
+  },
+  onHoldComplete: (meta) => {
+    activeSecondaryDeviceId = null;
+    const hapticRole = game.mode === '2p'
+      ? (meta?.isP2Btn ? 'rightHand' : 'leftHand')
+      : 'racket';
+    try {
+      bridge.triggerHaptic({ intensity: 0.82, durationMs: 28, freqHz: 185, brake: 2, role: hapticRole });
+    } catch {
+      // ignore
+    }
+    exitToLobby();
+  },
+});
+
+function suspendGameForBackground() {
+  clearTimeout(blurSuspendTimer);
+  blurSuspendTimer = null;
+  secondaryHold.cancel();
+  activeSecondaryDeviceId = null;
+  if (menuMode === null) {
+    openMenu('pause');
+  }
+  if (suspendedByBackground) return;
+  suspendedByBackground = true;
+  airMouse?.setEnabled(false);
+  try {
+    bridge.releaseDevices();
+  } catch {
+    // ignore
+  }
+}
+
+function resumeGameFromBackground() {
+  clearTimeout(blurSuspendTimer);
+  blurSuspendTimer = null;
+  if (document.hidden || !suspendedByBackground) return;
+  suspendedByBackground = false;
+  pushModeAssignments();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    suspendGameForBackground();
+  } else if (document.hasFocus()) {
+    resumeGameFromBackground();
+  }
+});
+
+window.addEventListener('blur', () => {
+  clearTimeout(blurSuspendTimer);
+  blurSuspendTimer = setTimeout(() => {
+    if (!document.hasFocus() || document.hidden) {
+      suspendGameForBackground();
+    }
+  }, 250);
+});
+
+window.addEventListener('focus', () => {
+  resumeGameFromBackground();
+});
+
+window.addEventListener('pagehide', () => {
+  secondaryHold.cancel();
+  activeSecondaryDeviceId = null;
+  try {
+    bridge.releaseDevices();
+  } catch {
+    // ignore
+  }
+});
 
 function sameId(a, b) {
   return Boolean(a && b && String(a).toUpperCase() === String(b).toUpperCase());
@@ -1459,6 +1557,7 @@ sidebarScrim?.addEventListener('click', () => {
 });
 
 function pushModeAssignments() {
+  if (suspendedByBackground || document.hidden) return;
   if (!bridge.authorized && !bridge._roleSwitchInFlight) return;
   if (game.mode === '2p') {
     if (game.boundDeviceId && game.p2DeviceId && !sameId(game.p2DeviceId, game.boundDeviceId)) {
@@ -1606,12 +1705,14 @@ function resetMatchScores() {
 }
 
 function exitToLobby() {
+  secondaryHold.cancel();
+  activeSecondaryDeviceId = null;
   try {
     bridge.releaseDevices();
   } catch {
     // ignore
   }
-  window.location.href = '../';
+  window.location.href = '../?remote=1';
 }
 
 function updateMenuStatusBanner() {
@@ -1684,6 +1785,7 @@ function refreshConnectToast() {
 // Self-heal: if the device is known but no motion stream arrives, re-send the role assignment
 // (this also clears the app-side "unavailable" mark after a dropped stream).
 setInterval(() => {
+  if (suspendedByBackground || document.hidden) return;
   if (lastBridgeStatus !== 'connected' || !bridge.authorized || lastKnownDevices.length === 0) return;
   // 2P with a single stick is not a retry case: only chase a missing stream for devices we actually know.
   const stuck = !game.streamingLive || (game.mode === '2p' && lastKnownDevices.length >= 2 && !game.p2StreamingLive);
@@ -2034,6 +2136,8 @@ const bridge = new MotionBridgeClient({
     }
 
     if (status === 'disconnected' || status === 'auth_denied' || status === 'superseded') {
+      secondaryHold.cancel();
+      activeSecondaryDeviceId = null;
       const wasLive = game.streamingLive || game.p2StreamingLive;
       game.streamingLive = false;
       game.boundDeviceId = null;
@@ -2087,9 +2191,10 @@ const bridge = new MotionBridgeClient({
       matchLog.write('roster_state', { ...lastRosterInfo, devices: (roster.devices || []).length });
     }
     // App marked our device "unavailable" (no frame for ~2.4 s): re-assigning clears the mark and restarts the stream.
-    if (lastRosterInfo.unavailable.length > 0 && !lastRosterInfo.busy) {
+    if (!suspendedByBackground && !document.hidden && lastRosterInfo.unavailable.length > 0 && !lastRosterInfo.busy) {
       clearTimeout(window.__vsUnavailableRetry);
       window.__vsUnavailableRetry = setTimeout(() => {
+        if (suspendedByBackground || document.hidden) return;
         matchLog.write('stream_retry_unavailable', {});
         pushModeAssignments();
       }, 250);
@@ -2214,10 +2319,24 @@ const bridge = new MotionBridgeClient({
     handleImuSample(sample);
   },
   onButton({ deviceId, button, action }) {
-    if (action !== 'down') return;
     const isP2Btn = game.mode === '2p' && sameId(deviceId, game.p2DeviceId);
     const isP1Btn = !game.boundDeviceId || sameId(deviceId, game.boundDeviceId);
     if (!isP1Btn && !isP2Btn) return;
+
+    if (button === 'secondary') {
+      if (action === 'down') {
+        if (activeSecondaryDeviceId && !sameId(activeSecondaryDeviceId, deviceId)) return;
+        activeSecondaryDeviceId = deviceId;
+        secondaryHold.handleButton('down', { deviceId, isP1Btn, isP2Btn });
+      } else if (action === 'up') {
+        if (activeSecondaryDeviceId && !sameId(activeSecondaryDeviceId, deviceId)) return;
+        activeSecondaryDeviceId = null;
+        secondaryHold.handleButton('up', { deviceId, isP1Btn, isP2Btn });
+      }
+      return;
+    }
+
+    if (action !== 'down') return;
 
     if (menuMode !== null) {
       if (button === 'primary' && isP1Btn && airMouse?.enabled) {
@@ -2245,10 +2364,6 @@ const bridge = new MotionBridgeClient({
       game.lastButtonMs = now;
     }
 
-    if (button === 'secondary') {
-      openMenu('pause');
-      return;
-    }
     if (button !== 'primary') return;
 
     if (isP2Btn) {

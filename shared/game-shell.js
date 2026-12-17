@@ -8,12 +8,13 @@
 
 import { VoiceStickMotionClient, DEFAULT_WS_URL } from './motion-sdk.js';
 import { AirMouseController } from './air-mouse.js';
+import { SecondaryButtonController } from './home-hold.js';
 
 export function boardToHandheld(v) {
   return [v[1], -v[0], v[2]];
 }
 
-export { DEFAULT_WS_URL, AirMouseController };
+export { DEFAULT_WS_URL, AirMouseController, SecondaryButtonController };
 
 export const GRIP_STORAGE_KEY = 'voicestick_so3_grip_v2';
 
@@ -1178,11 +1179,33 @@ export class VoiceStickGameShell {
       },
     });
     this.quickMenuOpen = false;
-    this._secLastDownMs = 0;
-    this._secHoldTimer = null;
-    this._secIsDown = false;
-    this._secDownAt = 0;
+    this._suspendedByBackground = false;
+    this._blurSuspendTimer = null;
+    this._secondaryHold = new SecondaryButtonController({
+      holdMs: 800,
+      showDelayMs: 150,
+      icon: 'home',
+      label: '继续按住返回游戏大厅',
+      subLabel: '松开取消',
+      doneLabel: '正在返回游戏大厅…',
+      onShortPress: (meta) => this._handleSecondaryShortPress(meta),
+      onHoldComplete: () => {
+        try {
+          this.client?.triggerHaptic({
+            intensity: 0.82,
+            durationMs: 28,
+            freqHz: 185,
+            brake: 2,
+            role: this.wireRoles?.[0] || 'racket',
+          });
+        } catch {}
+        this.sfx.tone({ freq: 380, duration: 0.1, gain: 0.11 });
+        try { this.client?.release(); } catch {}
+        window.location.href = '../?remote=1';
+      },
+    });
     this._mountQuickMenu();
+    this._bindLifecycleEvents();
     queueMicrotask(() => this._connectBridge());
 
     window.addEventListener('keydown', (e) => {
@@ -1243,9 +1266,11 @@ export class VoiceStickGameShell {
         <div class="vs-quick-kicker">快捷暂停菜单</div>
         <h2>${this.title}</h2>
         <p class="vs-quick-sub">
-          <span>双击或长按</span>
+          <span>短按</span>
           <span class="vs-key-badge">侧键</span>
-          <span>随时呼出</span>
+          <span>暂停 / 继续 · 长按</span>
+          <span class="vs-key-badge">侧键</span>
+          <span>返回大厅</span>
         </p>
         <div class="vs-quick-actions">
           <button class="vs-primary-btn" id="vs-qm-resume" type="button">继续游戏</button>
@@ -1311,11 +1336,91 @@ export class VoiceStickGameShell {
   closeQuickMenu() {
     this._resetExitConfirm();
     this.quickMenuOpen = false;
-    clearTimeout(this._secHoldTimer);
-    this._secHoldTimer = null;
     if (this.quickMenuEl) this.quickMenuEl.hidden = true;
     this.airMouse.setEnabled(this._hasVisibleMenuOverlay());
     this.sfx.tone({ freq: 420, duration: 0.07, gain: 0.08 });
+  }
+
+  _bindLifecycleEvents() {
+    const suspendForBackground = () => {
+      clearTimeout(this._blurSuspendTimer);
+      this._blurSuspendTimer = null;
+      this._secondaryHold?.cancel();
+      if (this._suspendedByBackground) return;
+      this._suspendedByBackground = true;
+      this.airMouse?.setEnabled(false);
+      try { this.client?.release(); } catch {}
+    };
+
+    const resumeFromBackground = () => {
+      clearTimeout(this._blurSuspendTimer);
+      this._blurSuspendTimer = null;
+      if (document.hidden || !this._suspendedByBackground) return;
+      this._suspendedByBackground = false;
+      this._assignCurrentDevices();
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) suspendForBackground();
+      else if (document.hasFocus()) resumeFromBackground();
+    });
+
+    window.addEventListener('blur', () => {
+      clearTimeout(this._blurSuspendTimer);
+      this._blurSuspendTimer = setTimeout(() => {
+        if (!document.hasFocus() || document.hidden) suspendForBackground();
+      }, 250);
+    });
+
+    window.addEventListener('focus', () => resumeFromBackground());
+
+    window.addEventListener('pagehide', () => {
+      this._secondaryHold?.cancel();
+      try { this.client?.release(); } catch {}
+    });
+  }
+
+  _assignCurrentDevices() {
+    if (!this.connected || this._suspendedByBackground || document.hidden || this.devices.length === 0) return;
+    const wantTwo = this.roles.length >= 2 && this.devices.length >= 2;
+    if (wantTwo && (!this.wireRoles || this.wireRoles.length === 2)) {
+      const wRoles = (this.roles[0] === 'rightHand' && this.roles[1] === 'leftHand')
+        ? ['rightHand', 'leftHand']
+        : ['leftHand', 'rightHand'];
+      this.wireRoles = wRoles;
+      const assignMap = {
+        [wRoles[0]]: this.devices[0].id,
+        [wRoles[1]]: this.devices[1].id,
+      };
+      this.client.assignRoles(wRoles, assignMap);
+      this.roleToDevice[this.roles[0]] = this.devices[0].id;
+      this.roleToDevice[this.roles[1]] = this.devices[1].id;
+      this.deviceToRole[String(this.devices[0].id).toUpperCase()] = this.roles[0];
+      this.deviceToRole[String(this.devices[1].id).toUpperCase()] = this.roles[1];
+    } else if (!this.wireRoles || this.wireRoles.length === 1) {
+      this.wireRoles = ['racket'];
+      const dev0 = this.devices[0];
+      this.client.assignRoles(['racket'], { racket: dev0.id });
+      this.roleToDevice[this.roles[0]] = dev0.id;
+      this.deviceToRole[String(dev0.id).toUpperCase()] = this.roles[0];
+    }
+  }
+
+  _handleSecondaryShortPress(meta) {
+    if (this.calibWizard.open) return;
+    if (this.quickMenuOpen) {
+      this.closeQuickMenu();
+      return;
+    }
+    const menuOpen = this._hasVisibleMenuOverlay();
+    const synthMsg = { ...(meta || {}), button: 'secondary', action: 'down' };
+    const handled = this.onButton?.(synthMsg);
+    if (handled === true) return;
+    if (menuOpen) {
+      this.airMouse.focusPrimaryOrCenter();
+    } else {
+      this.openQuickMenu();
+    }
   }
 
   _mountTopBar() {
@@ -1421,6 +1526,7 @@ export class VoiceStickGameShell {
       onStatus: (state, label) => {
         this.connected = state === 'connected';
         if (state === 'disconnected' || state === 'auth_denied' || state === 'superseded') {
+          this._secondaryHold?.cancel();
           this.wireRoles = null;
           this.roleToDevice = {};
           this.deviceToRole = {};
@@ -1459,29 +1565,8 @@ export class VoiceStickGameShell {
           this.deviceToRole[String(devId).toUpperCase()] = logical;
         }
 
-        if (this.devices.length > 0 && Object.keys(rawAssign).length === 0) {
-          const wantTwo = this.roles.length >= 2 && this.devices.length >= 2;
-          if (wantTwo && (!this.wireRoles || this.wireRoles.length === 2)) {
-            const wRoles = (this.roles[0] === 'rightHand' && this.roles[1] === 'leftHand')
-              ? ['rightHand', 'leftHand']
-              : ['leftHand', 'rightHand'];
-            this.wireRoles = wRoles;
-            const assignMap = {
-              [wRoles[0]]: this.devices[0].id,
-              [wRoles[1]]: this.devices[1].id,
-            };
-            this.client.assignRoles(wRoles, assignMap);
-            this.roleToDevice[this.roles[0]] = this.devices[0].id;
-            this.roleToDevice[this.roles[1]] = this.devices[1].id;
-            this.deviceToRole[String(this.devices[0].id).toUpperCase()] = this.roles[0];
-            this.deviceToRole[String(this.devices[1].id).toUpperCase()] = this.roles[1];
-          } else if (!this.wireRoles || this.wireRoles.length === 1) {
-            this.wireRoles = ['racket'];
-            const dev0 = this.devices[0];
-            this.client.assignRoles(['racket'], { racket: dev0.id });
-            this.roleToDevice[this.roles[0]] = dev0.id;
-            this.deviceToRole[String(dev0.id).toUpperCase()] = this.roles[0];
-          }
+        if (!this._suspendedByBackground && !document.hidden && this.devices.length > 0 && Object.keys(rawAssign).length === 0) {
+          this._assignCurrentDevices();
         }
 
         this._updateConnectedLabel();
@@ -1542,56 +1627,34 @@ export class VoiceStickGameShell {
           this._btnPulseTimer = setTimeout(() => this._updateConnectedLabel(), 450);
         }
 
-        if (this.calibWizard.open && msg.action === 'down') {
-          if (msg.button === 'primary') {
-            this.calibWizard.advanceStep(primaryTracker);
-            return;
+        if (this.calibWizard.open) {
+          this._secondaryHold?.cancel();
+          if (msg.action === 'down') {
+            if (msg.button === 'primary') {
+              this.calibWizard.advanceStep(primaryTracker);
+              return;
+            }
+            if (msg.button === 'secondary') {
+              this.calibWizard.goBack();
+              return;
+            }
           }
-          if (msg.button === 'secondary') {
-            this.calibWizard.goBack();
-            return;
-          }
+          return;
         }
 
         const menuOpen = this._hasVisibleMenuOverlay();
         this.airMouse.setEnabled(menuOpen);
 
         if (msg.button === 'secondary') {
-          if (msg.action === 'down') {
-            const now = performance.now();
-            this._secIsDown = true;
-            this._secDownAt = now;
-            clearTimeout(this._secHoldTimer);
-            if (now - this._secLastDownMs < 360) {
-              this._secLastDownMs = 0;
-              if (this.quickMenuOpen) this.closeQuickMenu();
-              else this.openQuickMenu();
-              return;
-            }
-            this._secLastDownMs = now;
-            this._secHoldTimer = setTimeout(() => {
-              this._secHoldTimer = null;
-              if (!this._secIsDown || performance.now() - this._secDownAt < 580) return;
-              if (!this.calibWizard.open) {
-                if (this.quickMenuOpen) this.closeQuickMenu();
-                else this.openQuickMenu();
-              }
-            }, 650);
-          } else if (msg.action === 'up') {
-            this._secIsDown = false;
-            clearTimeout(this._secHoldTimer);
-            this._secHoldTimer = null;
-          }
+          this._secondaryHold.handleButton(msg.action, { ...msg, role });
+          return;
         }
 
         if (menuOpen && msg.action === 'down' && this.airMouse.enabled && this.airMouse.pushButton(msg)) {
           return;
         }
 
-        const handled = this.onButton?.({ ...msg, role });
-        if (handled === false && msg.button === 'secondary' && msg.action === 'down') {
-          this.recenter();
-        }
+        this.onButton?.({ ...msg, role });
       },
     });
     this.client.connect();
