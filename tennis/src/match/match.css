@@ -57,11 +57,11 @@ html, body {
   background: linear-gradient(180deg, rgba(255, 94, 58, 0.55) 0%, rgba(255, 255, 255, 0.65) 50%, rgba(159, 232, 48, 0.55) 100%);
 }
 
-/* ==================== BOTTOM-LEFT TOURNAMENT BROADCAST SCORE BUG ==================== */
+/* ==================== TOP-LEFT TOURNAMENT BROADCAST SCORE BUG ==================== */
 .hud-top {
   position: fixed;
-  left: 16px;
-  bottom: 16px;
+  left: 20px;
+  top: 20px;
   z-index: 32;
   pointer-events: none;
 }
