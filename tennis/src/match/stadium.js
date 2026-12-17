@@ -31,17 +31,17 @@ export class CoastalStadiumScene {
     this._viewportW = initW;
     this._viewportH = initH;
 
-    this.camera = new THREE.PerspectiveCamera(40, initW / initH, 0.1, 180);
-    this.camPos = new THREE.Vector3(0, 5.4, 17.2);
+    this.camera = new THREE.PerspectiveCamera(48, initW / initH, 0.1, 180);
+    this.camPos = new THREE.Vector3(0, 4.85, 18.2);
     this.camGoalPos = this.camPos.clone();
-    this.camTarget = new THREE.Vector3(0, 1.15, -1.5);
+    this.camTarget = new THREE.Vector3(0, 0.90, -0.8);
     this.camGoalTarget = this.camTarget.clone();
 
     // Second independent broadcast camera for Player 2 (Right split-screen, looking from -Z toward +Z!)
-    this.camera2 = new THREE.PerspectiveCamera(46, (initW * 0.5) / initH, 0.1, 180);
-    this.camPos2 = new THREE.Vector3(0, 5.4, -17.2);
+    this.camera2 = new THREE.PerspectiveCamera(48, (initW * 0.5) / initH, 0.1, 180);
+    this.camPos2 = new THREE.Vector3(0, 4.85, -18.2);
     this.camGoalPos2 = this.camPos2.clone();
-    this.camTarget2 = new THREE.Vector3(0, 1.15, 1.5);
+    this.camTarget2 = new THREE.Vector3(0, 0.90, 0.8);
     this.camGoalTarget2 = this.camTarget2.clone();
     this.shakeAmount = 0;
 
@@ -80,14 +80,14 @@ export class CoastalStadiumScene {
       this._viewportH = h;
       if (this.splitScreen) {
         const halfW = Math.max(1, Math.floor(w / 2));
-        this.camera.fov = 46;
+        this.camera.fov = 48;
         this.camera.aspect = halfW / h;
         this.camera.updateProjectionMatrix();
-        this.camera2.fov = 46;
+        this.camera2.fov = 48;
         this.camera2.aspect = Math.max(1, w - halfW) / h;
         this.camera2.updateProjectionMatrix();
       } else {
-        this.camera.fov = 40;
+        this.camera.fov = 48;
         this.camera.aspect = w / h;
         this.camera.updateProjectionMatrix();
       }
@@ -924,26 +924,26 @@ export class CoastalStadiumScene {
   updateCameraGoal(playerX, playerZ, ballPos, inRally) {
     // Behind-the-player broadcast camera for P1 (+Z looking toward -Z; clamped inside perimeter wall ±18.6!)
     const camX = playerX * (this.splitScreen ? 0.56 : 0.48);
-    const camZ = Math.min(18.5, Math.max(12.2, playerZ + (this.splitScreen ? 7.6 : 7.0)));
+    const camZ = Math.min(18.5, Math.max(13.0, playerZ + 7.6));
     const lobLift = ballPos && ballPos.y > 3.2 ? Math.min(1.6, (ballPos.y - 3.2) * 0.35) : 0;
-    const camY = (this.splitScreen ? 5.25 : (inRally ? 4.95 : 5.35)) + lobLift * 0.4;
+    const camY = (this.splitScreen ? 4.85 : (inRally ? 4.55 : 4.85)) + lobLift * 0.35;
     this.camGoalPos.set(camX, camY, camZ);
     const lookX = playerX * 0.24 + (ballPos ? ballPos.x * 0.16 : 0);
-    const lookY = (this.splitScreen ? 0.98 : 1.15) + lobLift * 0.55;
-    const lookZ = ballPos ? Math.max(-5.5, Math.min(3.5, ballPos.z * 0.32 - 1.2)) : -1.8;
+    const lookY = 0.90 + lobLift * 0.45;
+    const lookZ = ballPos ? Math.max(-3.8, Math.min(4.2, ballPos.z * 0.30 - 0.2)) : -0.8;
     this.camGoalTarget.set(lookX, lookY, lookZ);
   }
 
   updateCameraGoal2(oppX, oppZ, ballPos, inRally) {
     // Symmetric behind-the-player broadcast camera for P2 (-Z looking toward +Z across the net!)
     const camX = oppX * 0.56;
-    const camZ = Math.max(-18.5, Math.min(-12.2, oppZ - 7.6));
+    const camZ = Math.max(-18.5, Math.min(-13.0, oppZ - 7.6));
     const lobLift = ballPos && ballPos.y > 3.2 ? Math.min(1.6, (ballPos.y - 3.2) * 0.35) : 0;
-    const camY = 5.25 + lobLift * 0.4;
+    const camY = 4.85 + lobLift * 0.35;
     this.camGoalPos2.set(camX, camY, camZ);
     const lookX = oppX * 0.24 + (ballPos ? ballPos.x * 0.16 : 0);
-    const lookY = 0.98 + lobLift * 0.55;
-    const lookZ = ballPos ? Math.min(5.5, Math.max(-3.5, ballPos.z * 0.32 + 1.2)) : 1.8;
+    const lookY = 0.90 + lobLift * 0.45;
+    const lookZ = ballPos ? Math.min(3.8, Math.max(-4.2, ballPos.z * 0.30 + 0.2)) : 0.8;
     this.camGoalTarget2.set(lookX, lookY, lookZ);
   }
 
