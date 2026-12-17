@@ -2,18 +2,18 @@
 // Zero external CSS dependencies and strictly zero emojis (clean geometric SVG only).
 
 const STYLE_ID = 'vs-home-hold-styles';
-const RING_RADIUS = 18;
+const RING_RADIUS = 46;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 const ICON_SVG = {
   home: `
-    <svg class="vs-hh-glyph" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg class="vs-hh-glyph" viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M4 11.2 12 4.5l8 6.7" />
       <path d="M6.8 10.5V19.2a.8.8 0 0 0 .8.8h8.8a.8.8 0 0 0 .8-.8v-8.7" />
     </svg>
   `,
   exit: `
-    <svg class="vs-hh-glyph" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg class="vs-hh-glyph" viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <rect x="9" y="3.5" width="6" height="10.5" rx="3" />
       <path d="M6 11.5a6 6 0 0 0 12 0" />
       <path d="M12 17.5V21" />
@@ -30,42 +30,45 @@ function ensureStyles() {
 .vs-home-hold-hud {
   position: fixed;
   left: 50%;
-  bottom: 44px;
+  top: 50%;
   z-index: 10050;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 12px 22px 12px 14px;
-  border-radius: 999px;
-  background: rgba(9, 14, 24, 0.92);
-  border: 1px solid rgba(56, 232, 255, 0.34);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  gap: 18px;
+  min-width: 300px;
+  padding: 34px 48px 30px;
+  border-radius: 28px;
+  background: rgba(7, 12, 22, 0.94);
+  border: 2px solid rgba(56, 232, 255, 0.52);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72), 0 0 42px rgba(56, 232, 255, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
   color: #f4f7fb;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
   pointer-events: none;
   opacity: 0;
-  transform: translate(-50%, 10px) scale(0.95);
-  transition: opacity 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
-              transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
-              border-color 160ms ease;
+  transform: translate(-50%, -50%) scale(0.92);
+  transition: opacity 130ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              border-color 160ms ease,
+              box-shadow 160ms ease;
 }
 .vs-home-hold-hud[hidden] {
   display: none !important;
 }
 .vs-home-hold-hud.is-visible {
   opacity: 1;
-  transform: translate(-50%, 0) scale(1);
+  transform: translate(-50%, -50%) scale(1);
 }
 .vs-home-hold-hud.is-done {
-  border-color: rgba(47, 209, 122, 0.72);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.56), 0 0 24px rgba(47, 209, 122, 0.28);
+  border-color: rgba(47, 209, 122, 0.85);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72), 0 0 48px rgba(47, 209, 122, 0.36);
 }
 .vs-hh-ring-wrap {
   position: relative;
-  width: 44px;
-  height: 44px;
+  width: 112px;
+  height: 112px;
   flex: none;
   display: grid;
   place-items: center;
@@ -75,19 +78,23 @@ function ensureStyles() {
   color: #2fd17a;
 }
 .vs-hh-ring {
-  width: 44px;
-  height: 44px;
+  width: 112px;
+  height: 112px;
   transform: rotate(-90deg);
+  filter: drop-shadow(0 0 10px rgba(56, 232, 255, 0.45));
+}
+.vs-home-hold-hud.is-done .vs-hh-ring {
+  filter: drop-shadow(0 0 14px rgba(47, 209, 122, 0.6));
 }
 .vs-hh-track {
   fill: none;
   stroke: rgba(255, 255, 255, 0.16);
-  stroke-width: 3.5;
+  stroke-width: 8;
 }
 .vs-hh-progress {
   fill: none;
   stroke: #38e8ff;
-  stroke-width: 3.5;
+  stroke-width: 8;
   stroke-linecap: round;
   transition: stroke 140ms ease;
 }
@@ -102,22 +109,23 @@ function ensureStyles() {
 .vs-hh-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  text-align: left;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
   white-space: nowrap;
 }
 .vs-hh-title {
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 26px;
+  font-weight: 800;
   line-height: 1.2;
   letter-spacing: 0.01em;
-  color: #f4f7fb;
+  color: #ffffff;
 }
 .vs-hh-sub {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 600;
   line-height: 1.25;
-  color: #9ba8bd;
+  color: #a9b8cf;
 }
 `;
   document.head.appendChild(style);
@@ -174,9 +182,9 @@ export class SecondaryButtonController {
     el.hidden = true;
     el.innerHTML = `
       <div class="vs-hh-ring-wrap">
-        <svg class="vs-hh-ring" viewBox="0 0 44 44" aria-hidden="true">
-          <circle class="vs-hh-track" cx="22" cy="22" r="${RING_RADIUS}" />
-          <circle class="vs-hh-progress" cx="22" cy="22" r="${RING_RADIUS}"
+        <svg class="vs-hh-ring" viewBox="0 0 112 112" aria-hidden="true">
+          <circle class="vs-hh-track" cx="56" cy="56" r="${RING_RADIUS}" />
+          <circle class="vs-hh-progress" cx="56" cy="56" r="${RING_RADIUS}"
             stroke-dasharray="${RING_CIRCUMFERENCE.toFixed(2)}"
             stroke-dashoffset="${RING_CIRCUMFERENCE.toFixed(2)}" />
         </svg>
