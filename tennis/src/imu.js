@@ -236,7 +236,7 @@ function sameRoleList(a, b) {
 }
 
 export class MotionBridgeClient {
-  constructor({ wsUrl, autoRequestOnWelcome = true, onStatus, onRoster, onSample, onIdentify, onButton }) {
+  constructor({ wsUrl, autoRequestOnWelcome = true, onStatus, onRoster, onSample, onIdentify, onButton, onClaimed }) {
     this.wsUrl = wsUrl;
     this.autoRequestOnWelcome = autoRequestOnWelcome;
     this.onStatus = onStatus;
@@ -244,6 +244,7 @@ export class MotionBridgeClient {
     this.onSample = onSample;
     this.onIdentify = onIdentify;
     this.onButton = onButton;
+    this.onClaimed = onClaimed;
     this.ws = null;
     this.connected = false;
     this.authorized = false;
@@ -328,6 +329,8 @@ export class MotionBridgeClient {
             this.onIdentify?.(msg.deviceId);
           } else if (msg.type === 'button' && msg.deviceId && msg.button) {
             this.onButton?.(msg);
+          } else if (msg.type === 'claimed' && msg.deviceId) {
+            this.onClaimed?.(msg);
           }
         } catch {
           // ignore malformed control frame
@@ -426,6 +429,11 @@ export class MotionBridgeClient {
     this.desiredRoles = roles;
     this.lockedRoles = [...roles];
     this.sendJSON({ roles, assignments: clean });
+  }
+
+  armClaim(role = 'racket', { keepExisting = false } = {}) {
+    if (!keepExisting) this.lockedRoles = null;
+    this.sendJSON({ action: 'arm_claim', role, keepExisting });
   }
 
   releaseDevices() {

@@ -89,6 +89,7 @@ let lobbyCaptureState = 'armed'; // 'armed' | 'active' | 'released'
 let claimedDeviceId = null;
 let claimedDeviceName = '';
 let suspendedByBackground = false;
+let navigatingToGame = false;
 let blurSuspendTimer = null;
 let lobbySampleCount = 0;
 let lobbyHz = 0;
@@ -326,7 +327,7 @@ function setAirMouseMode(enable) {
 function suspendAirMouseForBackground() {
   clearTimeout(blurSuspendTimer);
   blurSuspendTimer = null;
-  if (lobbyCaptureState === 'released') return;
+  if (navigatingToGame || lobbyCaptureState === 'released') return;
   if (suspendedByBackground && !airMouseActive) return;
   exitCaptureToVoice({ toast: false, silentSuspend: true });
 }
@@ -334,12 +335,33 @@ function suspendAirMouseForBackground() {
 function resumeAirMouseOnForeground() {
   clearTimeout(blurSuspendTimer);
   blurSuspendTimer = null;
+  navigatingToGame = false;
   if (document.hidden || lobbyCaptureState === 'released') return;
   if (!bridge?.authorized) return;
   if (suspendedByBackground || lobbyCaptureState === 'armed') {
     armLobbyClaim({ toast: false });
   }
 }
+
+document.addEventListener('click', (ev) => {
+  const link = ev.target?.closest?.('a[href]');
+  if (!link) return;
+  const href = link.getAttribute('href') || '';
+  if (href.startsWith('./') && !href.startsWith('./#')) {
+    navigatingToGame = true;
+    try {
+      if (lobbyCaptureState === 'active' && claimedDeviceId) {
+        sessionStorage.setItem('voicestick_handover_device', JSON.stringify({
+          id: claimedDeviceId,
+          name: claimedDeviceName || '',
+          ts: Date.now(),
+        }));
+      } else {
+        sessionStorage.removeItem('voicestick_handover_device');
+      }
+    } catch {}
+  }
+}, true);
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -363,10 +385,12 @@ window.addEventListener('focus', () => {
 });
 
 window.addEventListener('pagehide', () => {
+  if (navigatingToGame && lobbyCaptureState === 'active') return;
   try { bridge?.release(); } catch {}
 });
 
 window.addEventListener('beforeunload', () => {
+  if (navigatingToGame && lobbyCaptureState === 'active') return;
   try { bridge?.release(); } catch {}
 });
 

@@ -1265,6 +1265,22 @@ let lastBridgeLabel = '正在连接本机 VoiceStick…';
 let suspendedByBackground = false;
 let blurSuspendTimer = null;
 let activeSecondaryDeviceId = null;
+let claimArmedRole = null;
+let handoverDeviceId = null;
+let handoverDeviceName = null;
+try {
+  const rawHandover = sessionStorage.getItem('voicestick_handover_device');
+  sessionStorage.removeItem('voicestick_handover_device');
+  if (rawHandover) {
+    const parsed = JSON.parse(rawHandover);
+    if (parsed?.id && Date.now() - (parsed.ts || 0) < 8000) {
+      handoverDeviceId = parsed.id;
+      handoverDeviceName = parsed.name || null;
+    }
+  }
+} catch {
+  // ignore
+}
 
 const secondaryHold = new SecondaryButtonController({
   holdMs: 800,
@@ -1308,6 +1324,7 @@ function suspendGameForBackground() {
   blurSuspendTimer = null;
   secondaryHold.cancel();
   activeSecondaryDeviceId = null;
+  claimArmedRole = null;
   if (menuMode === null) {
     openMenu('pause');
   }
@@ -1326,7 +1343,7 @@ function resumeGameFromBackground() {
   blurSuspendTimer = null;
   if (document.hidden || !suspendedByBackground) return;
   suspendedByBackground = false;
-  pushModeAssignments();
+  syncClaimOrAssignments();
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -1575,19 +1592,52 @@ function pushModeAssignments() {
   }
 }
 
+function syncClaimOrAssignments() {
+  if (suspendedByBackground || document.hidden) return;
+  if (!bridge.authorized && !bridge._roleSwitchInFlight) return;
+  if (game.boundDeviceId) {
+    if (game.mode === '2p') {
+      if (game.p2DeviceId && !sameId(game.p2DeviceId, game.boundDeviceId)) {
+        claimArmedRole = null;
+        pushModeAssignments();
+      } else {
+        pushModeAssignments();
+        if (claimArmedRole !== 'rightHand') {
+          claimArmedRole = 'rightHand';
+          bridge.armClaim('rightHand', { keepExisting: true });
+        }
+      }
+    } else {
+      claimArmedRole = null;
+      pushModeAssignments();
+    }
+    return;
+  }
+  if (lastKnownDevices.length > 0 && claimArmedRole !== 'racket') {
+    claimArmedRole = 'racket';
+    bridge.armClaim('racket', { keepExisting: false });
+  }
+}
+
 function update2PBindUI() {
   const is2P = game.mode === '2p';
   if (p1BindDotEl) p1BindDotEl.className = `sensor-dot ${game.streamingLive ? 'live' : ''}`;
   if (p1BindTextEl) {
     p1BindTextEl.textContent = game.streamingLive && game.boundDeviceName
       ? `${game.boundDeviceName} · 已连接 (${game.hz || 95} Hz)`
-      : (game.boundDeviceName ? `${game.boundDeviceName} · 等待数据` : ((lastBridgeStatus === 'connecting' || lastBridgeStatus === 'handshaking') ? '手柄连接中…' : '未连接'));
+      : (game.boundDeviceName
+          ? `${game.boundDeviceName} · 连接中…`
+          : (lastKnownDevices.length > 0
+              ? '按一下 1P 手柄主按键绑定'
+              : ((lastBridgeStatus === 'connecting' || lastBridgeStatus === 'handshaking') ? '手柄连接中…' : '未连接')));
   }
   if (p2BindDotEl) p2BindDotEl.className = `sensor-dot ${game.p2StreamingLive ? 'live' : ''}`;
   if (p2BindTextEl) {
     p2BindTextEl.textContent = game.p2StreamingLive && game.p2DeviceName
       ? `${game.p2DeviceName} · 已连接 (${game.p2Hz || 95} Hz)`
-      : (game.p2DeviceName ? `${game.p2DeviceName} · 等待数据` : '等待第 2 支手柄');
+      : (game.p2DeviceName
+          ? `${game.p2DeviceName} · 连接中…`
+          : (game.boundDeviceId ? '请 2P 按一下手柄主按键绑定' : '等待绑定 2P 手柄'));
   }
   if (sensorDotP2) sensorDotP2.className = `sensor-dot ${game.p2StreamingLive ? 'live' : ''}`;
   if (sensorStatusP2) {
@@ -1653,18 +1703,8 @@ function setMatchMode(nextMode, resetScores = true) {
     kbHint.hidden = is2P ? (game.streamingLive && game.p2StreamingLive) : game.streamingLive;
   }
 
-  // If switching to 2P and 2+ devices are already known, auto-assign 2nd Stick to P2!
-  if (is2P && lastKnownDevices.length >= 2) {
-    if (!game.boundDeviceId) game.boundDeviceId = lastKnownDevices[0].id;
-    if (!game.p2DeviceId || sameId(game.p2DeviceId, game.boundDeviceId)) {
-      const other = lastKnownDevices.find((d) => !sameId(d.id, game.boundDeviceId));
-      if (other) {
-        game.p2DeviceId = other.id;
-        game.p2DeviceName = other.name;
-      }
-    }
-  }
-  pushModeAssignments();
+  // 2P mode uses press-primary-to-claim for any unbound player so the right stick maps to 1P/2P.
+  syncClaimOrAssignments();
   update2PBindUI();
   updateSidebarHeader();
 
@@ -1707,6 +1747,12 @@ function resetMatchScores() {
 function exitToLobby() {
   secondaryHold.cancel();
   activeSecondaryDeviceId = null;
+  claimArmedRole = null;
+  try {
+    sessionStorage.removeItem('voicestick_handover_device');
+  } catch {
+    // ignore
+  }
   try {
     bridge.releaseDevices();
   } catch {
@@ -1733,19 +1779,22 @@ function updateMenuStatusBanner() {
     if (game.streamingLive && game.p2StreamingLive) {
       cls = 'sidebar-status-line live';
       text = `双人就绪 · 1P ${game.boundDeviceName} / 2P ${game.p2DeviceName}`;
-    } else if (game.streamingLive || game.p2StreamingLive) {
+    } else if (game.streamingLive || game.boundDeviceId) {
       cls = 'sidebar-status-line warn';
-      text = '已连 1 支手柄 · 连第 2 支自动绑定 2P';
+      text = '1P 已就绪 · 请 2P 按一下手柄主按键绑定';
     } else if (lastKnownDevices.length > 0) {
       cls = 'sidebar-status-line warn';
-      text = `检测到 ${lastKnownDevices.length} 台设备 · 正在分配球拍…`;
+      text = `已发现 ${lastKnownDevices.length} 台设备 · 按一下手柄主按键绑定 1P`;
     }
   } else if (game.streamingLive && game.boundDeviceName) {
     cls = 'sidebar-status-line live';
     text = `${game.boundDeviceName} 已连接 (${game.hz || 95} Hz)`;
+  } else if (game.boundDeviceId) {
+    cls = 'sidebar-status-line warn';
+    text = `${game.boundDeviceName || 'VoiceStick'} 正在接收体感数据…`;
   } else if (lastKnownDevices.length > 0) {
     cls = 'sidebar-status-line warn';
-    text = `检测到 ${lastKnownDevices.length} 台设备 · 轻挥绑定球拍`;
+    text = `已发现 ${lastKnownDevices.length} 台设备 · 按一下手柄主按键绑定球拍`;
   }
 
   if (gripStatusEl) gripStatusEl.className = cls;
@@ -1753,43 +1802,48 @@ function updateMenuStatusBanner() {
   refreshConnectToast();
 }
 
-// Visible "手柄连接中…" hint while the bridge is handshaking / waiting for the first IMU samples.
+// Visible connection / press-to-claim hint pill at top-center.
 function refreshConnectToast() {
   const toast = document.getElementById('connect-toast');
   if (!toast) return;
   const waitingStatus = lastBridgeStatus === 'connecting' || lastBridgeStatus === 'handshaking' || lastBridgeStatus === 'auth_required';
-  const waitingStream = lastBridgeStatus === 'connected' && lastKnownDevices.length > 0 &&
-    (game.mode === '2p' ? !(game.streamingLive && game.p2StreamingLive) : !game.streamingLive);
-  const show = waitingStatus || waitingStream;
+  const waitingClaim1P = lastBridgeStatus === 'connected' && lastKnownDevices.length > 0 && !game.boundDeviceId;
+  const waitingClaim2P = lastBridgeStatus === 'connected' && game.mode === '2p' && game.boundDeviceId && !game.p2DeviceId;
+  const waitingStream1P = lastBridgeStatus === 'connected' && Boolean(game.boundDeviceId) && !game.streamingLive;
+  const waitingStream2P = lastBridgeStatus === 'connected' && game.mode === '2p' && Boolean(game.p2DeviceId) && !game.p2StreamingLive;
+  const show = waitingStatus || waitingClaim1P || waitingClaim2P || waitingStream1P || waitingStream2P;
   toast.hidden = !show;
+  toast.classList.toggle('is-prompt', Boolean((waitingClaim1P || waitingClaim2P) && !waitingStatus && !waitingStream1P && !waitingStream2P));
   if (!show) {
     connectWaitSince = 0;
     return;
   }
   if (!connectWaitSince) connectWaitSince = performance.now();
-  const waited = (performance.now() - connectWaitSince) / 1000;
   const text = document.getElementById('connect-toast-text');
   if (!text) return;
   let msg = '手柄连接中…';
   if (lastBridgeStatus === 'auth_required') {
-    msg = '等待授权…';
-  } else if (waitingStream) {
+    msg = '请在弹出的 VoiceStick 窗口中点击「允许」…';
+  } else if (waitingClaim1P) {
+    msg = lastKnownDevices.length > 1
+      ? `已发现 ${lastKnownDevices.length} 台手柄 · 按一下你想用的手柄主按键绑定球拍`
+      : '按一下手柄主按键，绑定球拍开始游戏';
+  } else if (waitingStream1P || waitingStream2P) {
     if (lastRosterInfo.busy) msg = 'VoiceStick 正在语音输入中，松开语音键或稍等片刻…';
-    else if (Object.keys(lastRosterInfo.assignments).length === 0) msg = '手柄已连接，正在绑定…';
-    else if (lastRosterInfo.unavailable.length > 0 || waited > 6) msg = '体感数据未到，正在重试…（可轻挥手柄唤醒）';
-    else msg = '手柄连接中，正在接收体感数据…';
+    else msg = '正在接收手柄体感数据…';
+  } else if (waitingClaim2P) {
+    msg = '1P 已就绪 · 请 2P 按一下手柄主按键绑定';
   }
   text.textContent = msg;
 }
 
-// Self-heal: if the device is known but no motion stream arrives, re-send the role assignment
-// (this also clears the app-side "unavailable" mark after a dropped stream).
+// Self-heal: only retry an already-bound device whose stream has not arrived yet.
 setInterval(() => {
   if (suspendedByBackground || document.hidden) return;
   if (lastBridgeStatus !== 'connected' || !bridge.authorized || lastKnownDevices.length === 0) return;
-  // 2P with a single stick is not a retry case: only chase a missing stream for devices we actually know.
-  const stuck = !game.streamingLive || (game.mode === '2p' && lastKnownDevices.length >= 2 && !game.p2StreamingLive);
-  if (!stuck || lastRosterInfo.busy) {
+  const stuck1P = Boolean(game.boundDeviceId) && !game.streamingLive;
+  const stuck2P = game.mode === '2p' && Boolean(game.p2DeviceId) && !game.p2StreamingLive;
+  if ((!stuck1P && !stuck2P) || lastRosterInfo.busy) {
     refreshConnectToast();
     return;
   }
@@ -2138,6 +2192,7 @@ const bridge = new MotionBridgeClient({
     if (status === 'disconnected' || status === 'auth_denied' || status === 'superseded') {
       secondaryHold.cancel();
       activeSecondaryDeviceId = null;
+      claimArmedRole = null;
       const wasLive = game.streamingLive || game.p2StreamingLive;
       game.streamingLive = false;
       game.boundDeviceId = null;
@@ -2217,15 +2272,14 @@ const bridge = new MotionBridgeClient({
     }
 
     let p1Id = game.boundDeviceId || (game.mode === '2p' ? (srvLeft || srvRacket) : (srvRacket || srvLeft)) || null;
+    if (!p1Id && handoverDeviceId && lastKnownDevices.some((d) => sameId(d.id, handoverDeviceId))) {
+      p1Id = handoverDeviceId;
+      handoverDeviceId = null;
+    }
     if (p1Id && !lastKnownDevices.some((d) => sameId(d.id, p1Id))) p1Id = null;
-    if (!p1Id && lastKnownDevices.length >= 1) p1Id = lastKnownDevices[0].id;
 
     let p2Id = game.mode === '2p' ? (game.p2DeviceId || srvRight || null) : null;
     if (p2Id && (!lastKnownDevices.some((d) => sameId(d.id, p2Id)) || sameId(p2Id, p1Id))) p2Id = null;
-    if (game.mode === '2p' && !p2Id && lastKnownDevices.length >= 2) {
-      const other = lastKnownDevices.find((d) => !sameId(d.id, p1Id));
-      if (other) p2Id = other.id;
-    }
 
     const dev1 = lastKnownDevices.find((d) => sameId(d.id, p1Id));
     const dev2 = lastKnownDevices.find((d) => sameId(d.id, p2Id));
@@ -2234,7 +2288,7 @@ const bridge = new MotionBridgeClient({
 
     const wasLive = game.streamingLive || game.p2StreamingLive;
     game.boundDeviceId = p1Id;
-    game.boundDeviceName = dev1 ? dev1.name : null;
+    game.boundDeviceName = dev1 ? dev1.name : (p1Id ? handoverDeviceName : null);
     game.streamingLive = live1;
     game.p2DeviceId = p2Id;
     game.p2DeviceName = dev2 ? dev2.name : null;
@@ -2242,14 +2296,30 @@ const bridge = new MotionBridgeClient({
 
     if (game.mode === '2p') {
       if (p1Id && p2Id) {
+        claimArmedRole = null;
         if (!sameId(srvLeft, p1Id) || !sameId(srvRight, p2Id)) {
           pushModeAssignments();
         }
-      } else if (p1Id && !sameId(srvRacket, p1Id) && !sameId(srvLeft, p1Id)) {
+      } else if (p1Id) {
+        if (!sameId(srvRacket, p1Id) && !sameId(srvLeft, p1Id)) {
+          pushModeAssignments();
+        }
+        if (!suspendedByBackground && !document.hidden && claimArmedRole !== 'rightHand') {
+          claimArmedRole = 'rightHand';
+          bridge.armClaim('rightHand', { keepExisting: true });
+        }
+      } else if (!suspendedByBackground && !document.hidden && lastKnownDevices.length > 0 && claimArmedRole !== 'racket') {
+        claimArmedRole = 'racket';
+        bridge.armClaim('racket', { keepExisting: false });
+      }
+    } else if (p1Id) {
+      claimArmedRole = null;
+      if (!sameId(srvRacket, p1Id)) {
         pushModeAssignments();
       }
-    } else if (p1Id && !sameId(srvRacket, p1Id)) {
-      pushModeAssignments();
+    } else if (!suspendedByBackground && !document.hidden && lastKnownDevices.length > 0 && claimArmedRole !== 'racket') {
+      claimArmedRole = 'racket';
+      bridge.armClaim('racket', { keepExisting: false });
     }
 
     kbHint.hidden = game.mode === '2p' ? (live1 && live2) : live1;
@@ -2260,9 +2330,12 @@ const bridge = new MotionBridgeClient({
       if (game.phase === 'serve_ready' && game.server === 'you') {
         promptText.textContent = `${game.mode === '2p' ? '1P ' : ''}已绑定球拍 · 按语音键抛球，再挥拍发球！`;
       }
-    } else if (lastKnownDevices.length) {
-      sensorStatus.textContent = '正在绑定球拍…';
+    } else if (p1Id) {
+      sensorStatus.textContent = '正在接收体感数据…';
       promptText.textContent = '正在连接 StickS3 体感数据…';
+    } else if (lastKnownDevices.length) {
+      sensorStatus.textContent = '按一下主按键绑定球拍';
+      promptText.textContent = '按一下手柄主按键绑定球拍';
     } else {
       sensorStatus.textContent = '未连接手柄';
     }
@@ -2378,14 +2451,26 @@ const bridge = new MotionBridgeClient({
       setupNextPoint();
     }
   },
-  onIdentify(deviceId) {
-    if (!game.boundDeviceId) {
-      game.boundDeviceId = deviceId;
-      pushModeAssignments();
-    } else if (game.mode === '2p' && !game.p2DeviceId && !sameId(deviceId, game.boundDeviceId)) {
-      game.p2DeviceId = deviceId;
-      pushModeAssignments();
+  onClaimed(msg) {
+    claimArmedRole = null;
+    const devName = msg.deviceName || lastKnownDevices.find((d) => sameId(d.id, msg.deviceId))?.name || 'VoiceStick';
+    if (msg.role === 'rightHand' && game.boundDeviceId && !sameId(msg.deviceId, game.boundDeviceId)) {
+      game.p2DeviceId = msg.deviceId;
+      game.p2DeviceName = devName;
+      bridge.lockedRoles = ['leftHand', 'rightHand'];
+      showCallout('2P 已绑定', devName, 1100);
+    } else {
+      game.boundDeviceId = msg.deviceId;
+      game.boundDeviceName = devName;
+      bridge.lockedRoles = game.mode === '2p' && game.p2DeviceId ? ['leftHand', 'rightHand'] : ['racket'];
+      showCallout(game.mode === '2p' ? '1P 已绑定' : '球拍已绑定', devName, 1100);
     }
+    update2PBindUI();
+    updateMenuStatusBanner();
+    refreshConnectToast();
+  },
+  onIdentify() {
+    // Explicit press-primary-to-claim (onClaimed) handles binding; ignore passive side-button identify.
   },
 });
 

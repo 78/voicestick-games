@@ -1119,6 +1119,14 @@ body.menu-open .telemetry-card {
   pointer-events: none;
 }
 .connect-toast[hidden] { display: none; }
+.connect-toast.is-prompt .connect-spinner {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  background: #38e8ff;
+  box-shadow: 0 0 10px rgba(56, 232, 255, 0.85);
+  animation: none;
+}
 .connect-spinner {
   width: 16px;
   height: 16px;
