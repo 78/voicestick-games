@@ -454,8 +454,8 @@ function setupNextPoint() {
   if (game.server === 'you') {
     game.phase = 'serve_ready';
     game.phaseTimer = 0;
-    player.setPosition(sideSign * 1.15, 11.4);
-    opponent.setPosition(-sideSign * 1.5, -11.2);
+    player.setPosition(sideSign * 1.15, 12.15);
+    opponent.setPosition(-sideSign * 1.5, -11.8);
     player.setPrep('ready');
     opponent.setPrep('ready');
     game.ballPos.set(player.x - 0.18, 1.12, player.z - 0.35);
@@ -474,14 +474,15 @@ function setupNextPoint() {
   } else {
     game.phase = 'serve_ready';
     game.phaseTimer = 0;
-    player.setPosition(-sideSign * 1.5, 11.2);
-    opponent.setPosition(sideSign * 1.15, -11.4);
+    // Opponent/P2 faces +Z, so their right (Deuce) court is -X and receiver P1's right (Deuce) court is +X.
+    player.setPosition(sideSign * 1.5, 11.8);
+    opponent.setPosition(-sideSign * 1.15, -12.15);
     player.setPrep('ready');
     if (is2P) {
       opponent.setPrep('ready');
       game.ballPos.set(opponent.x + 0.18, 1.12, opponent.z + 0.35);
       game.ballVel.set(0, 0, 0);
-      stadium.setLandingMarker(-sideSign * 2.0, 4.9, true, false, 'net');
+      stadium.setLandingMarker(sideSign * 2.0, 4.9, true, false, 'net');
       promptText.textContent = '2P 发球 · 1P 准备接发！';
       actionPrompt.classList.remove('strike-now');
       if (promptTextP2) {
