@@ -1030,7 +1030,7 @@ function buildGameCell(g, { eager = false, metaOverride = '' } = {}) {
     : `data-src="${g.cover}"`;
 
   const ctaHtml = g.playable
-    ? `<span class="card__cta"><span>开始</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8h9M8.5 3.5 13 8l-4.5 4.5"/></svg></span>`
+    ? `<span class="card__cta"><span>开始游戏</span><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8h9M8.5 3.5 13 8l-4.5 4.5"/></svg></span>`
     : '<span class="card__cta disabled">开发中</span>';
 
   li.innerHTML = `

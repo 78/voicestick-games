@@ -7,7 +7,7 @@
       "title": "阳光海滨网球赛",
       "subtitle": "TENNIS OPEN",
       "category": "action",
-      "description": "单手持拍挥击正手、反手、上旋、切削与高压扣杀，支持简单 / 中等 / 困难三档 AI 对手、挥拍灵敏度调节与全程体感遥控。",
+      "description": "单手持拍挥击正手、反手、上旋、切削与高压扣杀，支持 1P / 2P 分屏与公开赛 / 大师赛双难度全程体感遥控。",
       "cover": "./assets/covers/tennis.jpg",
       "accent": "#38e8ff",
       "devicesRequired": 1,
