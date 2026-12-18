@@ -637,16 +637,17 @@ function executeHumanStroke(side, stroke) {
   const dz = Math.abs(dzPeak - sweetDz) < Math.abs(dzCur - sweetDz) ? dzPeak : dzCur;
   const dx = Math.min(Math.abs(game.ballPos.x - hitter.x), Math.abs(ballXAtPeak - hitter.x));
 
-  // STRICT early-takeback guard ONLY far before the hitting zone (dz < -2.75) and low gyro (< 580 deg/s)!
-  // NEVER swallow real swings inside the sweet spot (-2.75 .. +1.85) or genuine fast backhands/volleys!
+  // Early-takeback / arm-raise guard: ignore gentle prep lifts or opposite-side backswings
+  // before the ball reaches the sweet spot so raising the racket to get ready never wastes a shot.
   const relInterceptX = (game.predictedIntercept.x - hitter.x) * zSign;
   const ballOnForehandSide = relInterceptX >= 0.25;
   const ballOnBackhandSide = relInterceptX <= -0.45;
-  const lobArmLift = game.incomingType === 'high_lob' && game.ballPos.y > 2.2 && stroke.side === 'backhand' && stroke.peakGyro < 620 && dz < -2.2;
-  const forehandTakeback = stroke.side === 'backhand' && stroke.peakGyro < 580 && ballOnForehandSide && dz < -2.75;
-  const backhandTakeback = stroke.side === 'forehand' && stroke.peakGyro < 580 && ballOnBackhandSide && dz < -2.75;
-  if (lobArmLift || forehandTakeback || backhandTakeback) {
-    matchLog.write('backswing_guard_ignored', { ...baseLog, dz: Number(dz.toFixed(2)), dx: Number(dx.toFixed(2)), lobArmLift, forehandTakeback, backhandTakeback });
+  const lobArmLift = game.incomingType === 'high_lob' && game.ballPos.y > 2.2 && stroke.side === 'backhand' && stroke.peakGyro < 640 && dz < -1.8;
+  const forehandTakeback = stroke.side === 'backhand' && stroke.peakGyro < 620 && ballOnForehandSide && dz < -1.9;
+  const backhandTakeback = stroke.side === 'forehand' && stroke.peakGyro < 620 && ballOnBackhandSide && dz < -1.9;
+  const gentlePrepLift = stroke.peakGyro < 580 && dz < -2.4 && game.bouncesOnSide === 0;
+  if (lobArmLift || forehandTakeback || backhandTakeback || gentlePrepLift) {
+    matchLog.write('backswing_guard_ignored', { ...baseLog, dz: Number(dz.toFixed(2)), dx: Number(dx.toFixed(2)), lobArmLift, forehandTakeback, backhandTakeback, gentlePrepLift });
     hitterClassifier.state = 'idle';
     return;
   }
@@ -779,11 +780,9 @@ function executeHumanStroke(side, stroke) {
     targetDepth = 11.7 + (stroke.peakGyro - 2250) * 0.002;
   }
 
-  const weakStroke = stroke.power <= WEAK_STROKE_POWER && effectiveSpin !== 'smash';
-  if (weakStroke) {
-    targetDepth = 1.6; // dies right at the net
-    flightT = 0.44;
-  }
+  // Every genuine swing above the 500 deg/s trigger clears the net cleanly;
+  // lighter swings simply produce a softer, shallower return instead of auto-faulting into the net.
+  const weakStroke = false;
   const targetZ = -zSign * targetDepth;
   // Slightly soften pace on stretched lunge returns (dx > 2.2) and keep 2P groundstrokes rhythmic
   const stretchSlowdown = dx > 2.2 ? 1.12 : 1.0;
