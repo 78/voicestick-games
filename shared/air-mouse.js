@@ -358,15 +358,17 @@ export class AirMouseController {
       this.history.shift();
     }
 
-    // Smooth edge auto-scroll on scrollable pages (Lobby)
+    // Smooth, responsive edge auto-scroll on scrollable pages (Lobby)
     if (this.autoScroll && document.documentElement.scrollHeight > window.innerHeight + 20) {
-      const edgePx = Math.min(84, window.innerHeight * 0.11);
+      const edgePx = Math.min(130, window.innerHeight * 0.15);
       if (this.y < edgePx) {
-        const strength = (edgePx - this.y) / edgePx;
-        window.scrollBy(0, -strength * 520 * dt);
+        const strength = Math.min(1, (edgePx - this.y) / edgePx);
+        const speed = 320 + strength * strength * 1330; // 320 -> 1650 px/s
+        window.scrollBy(0, -speed * dt);
       } else if (this.y > window.innerHeight - edgePx) {
-        const strength = (this.y - (window.innerHeight - edgePx)) / edgePx;
-        window.scrollBy(0, strength * 520 * dt);
+        const strength = Math.min(1, (this.y - (window.innerHeight - edgePx)) / edgePx);
+        const speed = 320 + strength * strength * 1330; // 320 -> 1650 px/s
+        window.scrollBy(0, speed * dt);
       }
     }
 
