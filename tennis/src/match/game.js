@@ -136,14 +136,14 @@ window.addEventListener('beforeunload', () => {
 // Difficulty presets: clear 3-tier ladder from fun rallies -> club match -> Grand Slam Boss!
 const DIFFICULTY = {
   pro: {
-    aiSpeed: 6.8, aiReach: 1.52, aiReact: 0.12, aiErrorRate: 0.025, aiStretchError: 0.12,
-    aiFlightMin: 0.94, aiFlightMax: 1.12, aiServeScale: 0.70, aiSpread: 3.45,
-    aiLobChance: 0.20, aiShortChance: 0.22, aiShortFlight: 1.14, aiSmashChance: 0.55, aiPace: 0.86, label: '公开赛',
+    aiSpeed: 7.1, aiReach: 1.60, aiReact: 0.10, aiErrorRate: 0.025, aiStretchError: 0.12,
+    aiFlightMin: 0.92, aiFlightMax: 1.10, aiServeScale: 0.70, aiSpread: 3.45,
+    aiLobChance: 0.16, aiShortChance: 0.16, aiShortFlight: 1.12, aiSmashChance: 0.60, aiPace: 0.88, label: '公开赛',
   },
   ace: {
-    aiSpeed: 7.7, aiReach: 1.72, aiReact: 0.08, aiErrorRate: 0.04, aiStretchError: 0.16,
-    aiFlightMin: 0.76, aiFlightMax: 0.94, aiServeScale: 0.76, aiSpread: 3.55,
-    aiLobChance: 0.12, aiShortChance: 0.14, aiShortFlight: 1.06, aiSmashChance: 0.80, aiPace: 0.96, label: '大师赛',
+    aiSpeed: 8.1, aiReach: 1.82, aiReact: 0.06, aiErrorRate: 0.025, aiStretchError: 0.12,
+    aiFlightMin: 0.72, aiFlightMax: 0.88, aiServeScale: 0.74, aiSpread: 3.62,
+    aiLobChance: 0.09, aiShortChance: 0.09, aiShortFlight: 1.00, aiSmashChance: 0.85, aiPace: 0.98, label: '大师赛',
   },
 };
 
@@ -166,6 +166,13 @@ const GRAVITY = -13.8; // Crisp readable arc & hang-time after bounce
 
 function spinGravity(spin) {
   return spin === 'topspin' ? GRAVITY * 1.24 : spin === 'slice' ? GRAVITY * 0.80 : GRAVITY;
+}
+
+function bounceParams(spin) {
+  if (spin === 'smash') return { cor: 0.90, horizDamp: 0.95 };
+  if (spin === 'topspin') return { cor: 0.80, horizDamp: 0.88 };
+  if (spin === 'slice') return { cor: 0.56, horizDamp: 0.70 };
+  return { cor: 0.72, horizDamp: 0.78 };
 }
 
 // Subsystems (independent classifier & pose tracker for 1P and 2P so 2 Sticks never interfere!)
@@ -383,11 +390,11 @@ function awardPoint(winner, headline, detail = '') {
 function launchBall({ start, targetX, targetZ, flightTime, spin = 'flat', color = '#38e8ff', ensureNetClear = false }) {
   game.weakNetShot = false;
   const gEff = spinGravity(spin);
-  let T = Math.max(0.42, flightTime);
+  let T = Math.max(spin === 'smash' ? 0.19 : 0.34, flightTime);
   if (ensureNetClear && ((start.z > 0.2 && targetZ < -0.2) || (start.z < -0.2 && targetZ > 0.2))) {
     const u = start.z / (start.z - targetZ);
     const linearY = start.y + (0.115 - start.y) * u;
-    const minNetY = COURT.netHCenter + (spin === 'smash' ? 0.14 : 0.20);
+    const minNetY = COURT.netHCenter + (spin === 'smash' ? 0.08 : 0.20);
     if (u > 0.05 && u < 0.95 && linearY < minNetY) {
       const neededArch = minNetY - linearY;
       const tMin = Math.sqrt((2 * neededArch) / (Math.abs(gEff) * u * (1 - u)));
@@ -428,8 +435,7 @@ function computeBallPredictions() {
       bounced = true;
       p.y = 0.115;
       bouncePos.set(p.x, 0, p.z);
-      const cor = game.ballSpin === 'topspin' ? 0.80 : game.ballSpin === 'slice' ? 0.56 : 0.72;
-      const horizDamp = game.ballSpin === 'topspin' ? 0.88 : game.ballSpin === 'slice' ? 0.70 : 0.78;
+      const { cor, horizDamp } = bounceParams(game.ballSpin);
       v.y = Math.abs(v.y) * cor;
       v.z *= horizDamp;
       v.x *= horizDamp;
@@ -641,13 +647,20 @@ function executeHumanStroke(side, stroke) {
   // Case 1: Serve toss in air -> Launch Serve!
   if (game.phase === 'serve_toss' && game.server === side) {
     const tossElapsedMs = performance.now() - game.serveTossAt;
-    // Only ignore the tiny arm-raise immediately after button press; once tossed (>=250ms),
-    // accept ANY genuine swing (>=480 deg/s) regardless of grip angle or forehand/backhand!
-    const isWeakEarlyLift = tossElapsedMs < 170 || (tossElapsedMs < 320 && stroke.side === 'backhand' && (stroke.peakGyro ?? 900) < 540);
+    const isKeyboardServe = stroke.peakGyro == null;
+    const peakGyroServe = stroke.peakGyro ?? 1200;
+    // Ignore arm-raising into the serve trophy pose while the toss is still rising toward apex (~550ms):
+    // - Real IMU: ignore < 360ms (ball still rising right after toss) and moderate lifts (< 920 dps,
+    //   or backhand-direction arm-pull < 1050 dps) up to 600ms.
+    // - Keep classifier in cooldown with reversalBreakCount = 0 so the arm-lift tail doesn't re-fire
+    //   while the real forward serve swing immediately breaks cooldown (~40ms).
+    const isWeakEarlyLift = isKeyboardServe
+      ? tossElapsedMs < 170
+      : (tossElapsedMs < 360 ||
+          (tossElapsedMs < 600 && (peakGyroServe < 920 || (stroke.side === 'backhand' && peakGyroServe < 1050))));
     if (isWeakEarlyLift) {
       if (trackSpam && guard.rawTimes.length > 0) guard.rawTimes.pop();
       matchLog.write('serve_arm_lift_ignored', { ...baseLog, tossElapsedMs: Math.round(tossElapsedMs) });
-      hitterClassifier.state = 'idle';
       hitterClassifier.reversalBreakCount = 0;
       return;
     }
@@ -722,7 +735,13 @@ function executeHumanStroke(side, stroke) {
   const dzPeak = (ballZAtPeak - hitter.z) * zSign;
   const dz = Math.abs(dzPeak - sweetDz) < Math.abs(dzCur - sweetDz) ? dzPeak : dzCur;
   const dx = Math.min(Math.abs(game.ballPos.x - hitter.x), Math.abs(ballXAtPeak - hitter.x));
-  const minFrontDz = hitIncomingType === 'high_lob' ? -4.3 : (atNet || hitIncomingType === 'ai_smash') ? -4.1 : -3.7;
+  const minFrontDz = hitIncomingType === 'high_lob'
+    ? -4.3
+    : hitIncomingType === 'ai_smash'
+      ? -3.0
+      : atNet
+        ? -4.1
+        : -3.7;
 
   // Biomechanical takeback / arm-raise guard:
   // Bringing the racket across to the LEFT to prepare a backhand produces positive Gx (same sign as forehand),
@@ -769,9 +788,11 @@ function executeHumanStroke(side, stroke) {
   // Latency-compensated physical reach window:
   // Allow dzCur to account for ball travel during BLE+DTW latency (~75ms) so on-time swings (dzPeak <= 0.55)
   // are never stolen as false `ball_behind` misses!
-  const maxBehindDz = 0.55;
-  const maxCurBehindDz = Math.min(1.90, 0.70 + Math.abs(game.ballVel.z) * latSec + 0.15);
-  const maxReachDx = 3.25;
+  const maxBehindDz = hitIncomingType === 'ai_smash' ? 0.42 : 0.55;
+  const maxCurBehindDz = hitIncomingType === 'ai_smash'
+    ? Math.min(1.55, 0.55 + Math.abs(game.ballVel.z) * latSec + 0.12)
+    : Math.min(1.90, 0.70 + Math.abs(game.ballVel.z) * latSec + 0.15);
+  const maxReachDx = hitIncomingType === 'ai_smash' ? 2.55 : 3.25;
   const inZone = (dzCur <= maxCurBehindDz && dz >= minFrontDz && dz <= maxBehindDz && dx <= maxReachDx && game.bouncesOnSide <= 1);
   if (!inZone) {
     const missReason = game.bouncesOnSide > 1
@@ -817,11 +838,12 @@ function executeHumanStroke(side, stroke) {
   let effectiveLabel = stroke.label;
   let effectiveColor = isP2 && stroke.color === '#38e8ff' ? '#a3e635' : stroke.color;
 
+  // Reserve true overhead SMASH for genuine high balls (high_lob or above-head ball y >= 1.90);
+  // waist/chest-height short_net balls trigger crisp offensive VOLLEY instead of an unreturnable smash beam!
   const isOverheadOpportunity =
-    (hitIncomingType === 'high_lob' && game.ballPos.y >= 1.15) ||
-    game.ballPos.y >= 1.85 ||
-    (atNet && stroke.side === 'forehand' && (stroke.label === 'SMASH' || (stroke.power >= 0.68 && game.ballPos.y >= 0.90 && game.bouncesOnSide === 0)));
-  const isBackhandOverhead = hitIncomingType === 'high_lob' && game.ballPos.y >= 1.25 && stroke.side === 'backhand' && stroke.power >= 0.60;
+    (hitIncomingType === 'high_lob' && game.ballPos.y >= 1.40) ||
+    game.ballPos.y >= 1.90;
+  const isBackhandOverhead = hitIncomingType === 'high_lob' && game.ballPos.y >= 1.35 && stroke.side === 'backhand' && stroke.power >= 0.60;
   const isNetVolleyOpportunity = (atNet && game.bouncesOnSide === 0) || isBackhandOverhead;
 
   if (isOverheadOpportunity && stroke.side === 'forehand') {
@@ -847,7 +869,7 @@ function executeHumanStroke(side, stroke) {
 
   const timingErr = dz - sweetDz;
   const absTiming = Math.abs(timingErr);
-  const isNetOrSmash = atNet || hitIncomingType === 'high_lob' || hitIncomingType === 'ai_smash' || effectiveSpin === 'smash' || effectiveStyle === 'volley';
+  const isNetOrSmash = atNet || hitIncomingType === 'high_lob' || effectiveSpin === 'smash' || effectiveStyle === 'volley';
   const severelyMistimed = !isNetOrSmash && absTiming > 1.45;
   let timingLabel = 'PERFECT!';
   let timingBonus = 1.12;
@@ -921,24 +943,27 @@ function executeHumanStroke(side, stroke) {
     targetDepth = 6.6 + stroke.power * 2.6;
     flightT = 1.18 - stroke.power * 0.26;
   } else if (effectiveSpin === 'smash') {
-    targetDepth = 5.4 + stroke.power * 3.2;
-    flightT = 0.46 - stroke.power * 0.10;
+    targetDepth = 5.8 + stroke.power * 3.0;
+    const smashDist = Math.abs(-zSign * targetDepth - game.ballPos.z);
+    const smashSpeed = 35 + stroke.power * 8 + comboLevel * 1.5; // 35..46 m/s (matched with AI smash band!)
+    flightT = Math.max(0.32, Math.min(0.48, smashDist / smashSpeed));
   } else if (effectiveStyle === 'volley') {
-    targetDepth = 4.4 + stroke.power * 2.8;
-    flightT = 0.56 - stroke.power * 0.16;
+    targetDepth = 4.6 + stroke.power * 3.0;
+    const volleyDist = Math.abs(-zSign * targetDepth - game.ballPos.z);
+    const volleySpeed = 27 + stroke.power * 7 + comboLevel * 1.0; // crisp offensive volley, not an instant-win beam
+    flightT = Math.max(0.38, Math.min(0.56, volleyDist / volleySpeed));
   }
 
-  let wildLongShot = false;
   if (severelyMistimed && effectiveSpin !== 'smash') {
-    if (stroke.power >= 0.92 && peakGyroVal >= 1850) {
-      // Wild full-blast swing way off-timing risks sailing long OUT (real risk-reward!)
-      targetDepth = COURT.halfL + 0.55;
-      wildLongShot = true;
-    } else {
-      // Moderately mistimed contact floats shallower, inviting AI to counter-attack / smash
-      targetDepth = Math.min(targetDepth, 6.2);
-      flightT *= 1.14;
-    }
+    // Fitness-first design: never punish enthusiastic hard swings with forced OUT faults!
+    // Off-timing simply pops up shallower & softer, giving AI a fierce SMASH opportunity instead.
+    targetDepth = Math.min(targetDepth, 6.0);
+    flightT *= 1.15;
+  }
+  if (hitIncomingType === 'ai_smash' && timingLabel !== 'PERFECT!') {
+    // Barely digging an AI smash off-timing pops up defensively instead of a free rocket counter
+    targetDepth = Math.min(targetDepth, 6.4);
+    flightT *= 1.16;
   }
 
   // Every genuine swing above the 500 deg/s trigger clears the net cleanly;
@@ -948,14 +973,14 @@ function executeHumanStroke(side, stroke) {
   // Slightly soften pace on stretched lunge returns (dx > 2.2) and keep 2P groundstrokes rhythmic
   const stretchSlowdown = dx > 2.2 ? 1.12 : 1.0;
   const minGroundFlight = effectiveSpin === 'smash'
-    ? 0.34
+    ? 0.32
     : effectiveStyle === 'volley'
-      ? 0.42
+      ? 0.38
       : game.mode === '2p'
         ? 0.74
-        : (comboLevel >= 1 ? Math.max(0.49, 0.56 - comboLevel * 0.03) : 0.58);
+        : (comboLevel >= 1 ? Math.max(0.50, 0.56 - comboLevel * 0.025) : 0.58);
   flightT = weakStroke ? 0.44 : Math.max(minGroundFlight, (flightT / timingBonus) * stretchSlowdown);
-  const realSpeedKmh = Math.round((stroke.speedKmh + (effectiveSpin === 'smash' ? 28 : 0)) * timingBonus);
+  const realSpeedKmh = Math.round((stroke.speedKmh + (effectiveSpin === 'smash' ? 38 : 0)) * timingBonus);
 
   // Trigger fluid protagonist IK swing + audio + tactile impact + burst + subtle hitstop!
   hitter.triggerSwing(effectiveLabel, effectiveColor);
@@ -1005,9 +1030,10 @@ function executeHumanStroke(side, stroke) {
   if (weakStroke) matchLog.write('weak_stroke_net', { ...baseLog, power: Number(stroke.power.toFixed(2)) });
 
   // If 1P hits a shallow, slower/floating ball into AI's mid/front court, AI can rush in to SMASH it!
-  if (game.mode !== '2p' && side === 'you' && game.rally >= 2 && !wildLongShot) {
-    const shallowBall = game.predictedBounce.z > -8.2 && game.predictedBounce.z < -1.2;
-    const floatingShot = severelyMistimed || flightT >= 0.76 || effectiveSpin === 'slice' || stroke.power < 0.52;
+  if (game.mode !== '2p' && side === 'you' && game.rally >= 2) {
+    const shallowCap = game.difficulty === 'ace' ? -8.6 : -8.0;
+    const shallowBall = game.predictedBounce.z > shallowCap && game.predictedBounce.z < -1.2;
+    const floatingShot = severelyMistimed || flightT >= (game.difficulty === 'ace' ? 0.72 : 0.76) || effectiveSpin === 'slice' || stroke.power < 0.55;
     if (shallowBall && floatingShot && effectiveSpin !== 'smash' && Math.random() < DIFFICULTY[game.difficulty].aiSmashChance) {
       game.aiPlannedHit = true;
     }
@@ -1023,7 +1049,6 @@ function executeHumanStroke(side, stroke) {
     aim: Number(localAim.toFixed(2)),
     aimDir,
     combo: guard.perfectStreak,
-    wildLongShot,
     timingLabel,
     timingErr: Number(timingErr.toFixed(2)),
     targetCourt: [Number(targetX.toFixed(2)), Number(targetZ.toFixed(2))],
@@ -1069,19 +1094,21 @@ function executeAIShot(isServe = false, aiStretched = false, isSmash = false) {
     color = game.difficulty === 'ace' ? '#ff6b4a' : '#a3e635';
     style = 'SERVE';
   } else if (isSmash) {
-    // AI punishes shallow/floating balls with a fast, dramatic (but still diggable!) overhead SMASH
+    // AI punishes shallow/floating balls with a fierce, blistering overhead SMASH!
     shotType = 'ai_smash';
     const spread = cfg.aiSpread;
-    const aimOpen = player.x > 0.45
-      ? -(spread * 0.56 + Math.random() * spread * 0.30)
-      : player.x < -0.45
-        ? (spread * 0.56 + Math.random() * spread * 0.30)
-        : (Math.random() < 0.5 ? -1 : 1) * (spread * 0.50 + Math.random() * spread * 0.34);
-    targetX = Math.max(-COURT.singlesHalfW + 0.50, Math.min(COURT.singlesHalfW - 0.50, aimOpen));
-    targetZ = 5.8 + Math.random() * 2.6;
-    flightT = game.difficulty === 'ace' ? (0.50 + Math.random() * 0.08) : (0.58 + Math.random() * 0.08);
+    const aimOpen = player.x > 0.35
+      ? -(spread * 0.72 + Math.random() * spread * 0.28)
+      : player.x < -0.35
+        ? (spread * 0.72 + Math.random() * spread * 0.28)
+        : (Math.random() < 0.5 ? -1 : 1) * (spread * 0.68 + Math.random() * spread * 0.30);
+    targetX = Math.max(-COURT.singlesHalfW + 0.30, Math.min(COURT.singlesHalfW - 0.30, aimOpen));
+    targetZ = 4.4 + Math.random() * 2.5;
+    const aiSmashDist = Math.abs(targetZ - game.ballPos.z);
+    const aiSmashSpeed = game.difficulty === 'ace' ? (53 + Math.random() * 5.0) : (45 + Math.random() * 4.0);
+    flightT = Math.max(game.difficulty === 'ace' ? 0.20 : 0.24, Math.min(0.36, aiSmashDist / aiSmashSpeed));
     spin = 'smash';
-    color = '#ff4d2e';
+    color = '#ff381e';
     style = 'SMASH';
   } else {
     const roll = Math.random();
@@ -1261,8 +1288,7 @@ function stepMatch(dt) {
         return;
       }
       game.bouncesOnSide = 1;
-      const cor = game.ballSpin === 'topspin' ? 0.80 : game.ballSpin === 'slice' ? 0.56 : 0.72;
-      const horizDamp = game.ballSpin === 'topspin' ? 0.88 : game.ballSpin === 'slice' ? 0.70 : 0.78;
+      const { cor, horizDamp } = bounceParams(game.ballSpin);
       game.ballVel.y = Math.abs(game.ballVel.y) * cor;
       game.ballVel.z *= horizDamp;
       game.ballVel.x *= horizDamp;
@@ -1279,7 +1305,8 @@ function stepMatch(dt) {
   }
 
   // Player 1 & Player 2 / AI athletic court positioning
-  player.maxSpeed = 9.0;
+  // Caught slightly off-balance when defending a blistering AI smash so corner smashes actually threaten you!
+  player.maxSpeed = (game.lastHitter === 'ai' && game.incomingType === 'ai_smash') ? 7.2 : 9.0;
 
   if (game.lastHitter === 'ai') {
     // Ball coming to 1P (+Z side)
@@ -1301,7 +1328,13 @@ function stepMatch(dt) {
     if (is2P) opponent.setPrep('ready');
 
     const nowStep = performance.now();
-    const minWindowDz1 = game.incomingType === 'high_lob' ? -4.3 : (game.incomingType === 'short_net' || game.incomingType === 'ai_smash' || Math.abs(player.z) < 8.4) ? -4.1 : -3.7;
+    const minWindowDz1 = game.incomingType === 'high_lob'
+      ? -4.3
+      : game.incomingType === 'ai_smash'
+        ? -3.0
+        : (game.incomingType === 'short_net' || Math.abs(player.z) < 8.4)
+          ? -4.1
+          : -3.7;
     const dz1 = game.ballPos.z - player.z;
     const inStrikeWindow = dz1 >= minWindowDz1 && dz1 <= 0.65;
     const p1SpamLocked = nowStep < game.swingGuard.you.spamLockUntil;
@@ -1311,7 +1344,7 @@ function stepMatch(dt) {
     if (game.pendingSwing) {
       if (p1SpamLocked) {
         game.pendingSwing = null;
-      } else if (inStrikeWindow && Math.abs(game.ballPos.x - player.x) <= 3.25 && game.bouncesOnSide <= 1) {
+      } else if (inStrikeWindow && Math.abs(game.ballPos.x - player.x) <= (game.incomingType === 'ai_smash' ? 2.55 : 3.25) && game.bouncesOnSide <= 1) {
         const s = game.pendingSwing.stroke;
         game.pendingSwing = null;
         executeHumanStroke('you', s);
@@ -1915,7 +1948,10 @@ function setMatchMode(nextMode, resetScores = true) {
   if (splitDivider) splitDivider.hidden = !is2P;
   if (teamLabelYou) teamLabelYou.textContent = is2P ? '1P' : 'YOU';
   if (teamLabelAi) teamLabelAi.textContent = is2P ? '2P' : 'AI';
-  if (hudDiffLabel) hudDiffLabel.textContent = is2P ? '双人分屏' : DIFFICULTY[game.difficulty].label;
+  if (hudDiffLabel) {
+    hudDiffLabel.textContent = is2P ? '双人分屏' : DIFFICULTY[game.difficulty].label;
+    hudDiffLabel.dataset.diff = is2P ? '2p' : game.difficulty;
+  }
   if (gripGuide1pEl) gripGuide1pEl.hidden = is2P;
   if (p2BindPanelEl) p2BindPanelEl.hidden = false;
   document.getElementById('p2-bind-row')?.toggleAttribute('hidden', !is2P);
@@ -1965,7 +2001,10 @@ function setMatchMode(nextMode, resetScores = true) {
 function setDifficulty(nextDiff, announce = false) {
   if (!DIFFICULTY[nextDiff]) return;
   game.difficulty = nextDiff;
-  if (hudDiffLabel && game.mode !== '2p') hudDiffLabel.textContent = DIFFICULTY[nextDiff].label;
+  if (hudDiffLabel && game.mode !== '2p') {
+    hudDiffLabel.textContent = DIFFICULTY[nextDiff].label;
+    hudDiffLabel.dataset.diff = nextDiff;
+  }
   if (diffCardsEl) {
     diffCardsEl.querySelectorAll('.diff-row').forEach((card) => {
       card.classList.toggle('selected', card.dataset.diff === nextDiff);

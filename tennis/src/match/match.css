@@ -1386,6 +1386,55 @@ body.menu-open .telemetry-card {
   box-shadow: 0 16px 42px rgba(0, 0, 0, 0.56);
 }
 
+.sb-header {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  background: #081229;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.sb-diff {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #38e8ff;
+}
+
+.sb-diff::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.sb-diff[data-diff="ace"] {
+  color: #ffb020;
+}
+
+.sb-diff[data-diff="2p"] {
+  color: #a3e635;
+}
+
+.sb-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.sb-col-games { min-width: 60px; }
+.sb-col-pts { min-width: 78px; }
+
 .sb-row {
   height: 54px;
 }
@@ -1781,6 +1830,10 @@ body.menu-open .telemetry-card {
     top: 16px;
     bottom: auto;
   }
+  .sb-header { height: 24px; }
+  .sb-diff { font-size: 12px; padding: 0 12px; }
+  .sb-col-games { min-width: 46px; }
+  .sb-col-pts { min-width: 58px; }
   .sb-row { height: 42px; }
   .sb-name { min-width: 120px; font-size: 17px; padding: 0 12px; }
   .sb-games, .sb-pts { min-width: 46px; font-size: 24px; }
