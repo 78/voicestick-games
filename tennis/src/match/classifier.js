@@ -68,6 +68,7 @@ export class PersonalStrokeClassifier {
     this.lastSwingGx = 0;
     this.lastSwingGz = 0;
     this.cooldownUntilMs = 0;
+    this.reversalBreakCount = 0;
 
     // Live pre-swing preparation detector
     this.prepSide = 'ready'; // 'ready' | 'forehand' | 'backhand'
@@ -116,6 +117,7 @@ export class PersonalStrokeClassifier {
     this.buffer = [];
     this.state = 'idle';
     this.peakMag = 0;
+    this.reversalBreakCount = 0;
     this.prepSide = 'ready';
   }
 
@@ -157,17 +159,19 @@ export class PersonalStrokeClassifier {
     const reverseSweepMin = Math.round(triggerThresh * 0.62);
 
     if (this.state === 'cooldown') {
-      // CRITICAL BIOMECHANICS FIX: If the player reverses from a fast backswing
-      // into a real forward swing (works for BOTH gx-dominant and gz-dominant grips/slices!),
-      // IMMEDIATELY break cooldown so we NEVER swallow a real swing!
+      // Allow at most ONE immediate reversal break (e.g. fast backswing -> real forward swing)
+      // so we never swallow a genuine stroke, while preventing continuous back-and-forth waggling
+      // from bypassing cooldown indefinitely.
       const sweepMag = Math.hypot(gx, gz);
       const dotSweep = gx * this.lastSwingGx + gz * this.lastSwingGz;
       const reversedDirection =
+        this.reversalBreakCount < 1 &&
         (this.lastSwingGx !== 0 || this.lastSwingGz !== 0) &&
         dotSweep < 0 &&
         sweepMag >= reverseSweepMin &&
         mag >= triggerThresh;
       if (reversedDirection) {
+        this.reversalBreakCount++;
         this.state = 'tracking_peak';
         this.peakMag = mag;
         this.peakTimeMs = now;
@@ -178,8 +182,9 @@ export class PersonalStrokeClassifier {
       if (mag >= triggerThresh && now < this.cooldownUntilMs) {
         this.onDiagnostic?.({ event: 'swing_blocked_cooldown', mag: Math.round(mag), gx: Math.round(gx), gz: Math.round(gz), remainingMs: Math.round(this.cooldownUntilMs - now) });
       }
-      if (now >= this.cooldownUntilMs && mag < 280) {
+      if (now >= this.cooldownUntilMs && mag < 260) {
         this.state = 'idle';
+        this.reversalBreakCount = 0;
       }
       return null;
     }
@@ -238,12 +243,13 @@ export class PersonalStrokeClassifier {
           // Do NOT enter cooldown on a rejected/weak arm-lift or backswing peak!
           this.state = 'idle';
           this.peakMag = 0;
+          this.reversalBreakCount = 0;
           return null;
         }
         this.lastSwingGx = this.peakGx;
         this.lastSwingGz = this.peakGz;
         this.state = 'cooldown';
-        this.cooldownUntilMs = now + 220;
+        this.cooldownUntilMs = now + (this.reversalBreakCount >= 1 ? 260 : 220);
         this.peakMag = 0;
         this.prepSide = 'ready';
         return result;

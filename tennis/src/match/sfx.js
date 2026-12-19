@@ -65,6 +65,28 @@ export class TennisSFX {
     }
   }
 
+  // Empty racket swing whoosh (distinct from ball impact)
+  whiffWhoosh() {
+    const ctx = this.ensure();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520, now);
+    bp.frequency.exponentialRampToValueAtTime(1250, now + 0.055);
+    bp.frequency.exponentialRampToValueAtTime(340, now + 0.14);
+    bp.Q.setValueAtTime(1.8, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.exponentialRampToValueAtTime(0.16, now + 0.045);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    src.connect(bp).connect(g).connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.16);
+  }
+
   // Hard-court bounce pop
   courtBounce(intensity = 0.7) {
     const ctx = this.ensure();
